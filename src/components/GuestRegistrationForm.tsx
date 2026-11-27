@@ -7,7 +7,7 @@ import EmailCodeVerification from './EmailCodeVerification';
 
 /** Public guest account sign-up, separate from school-ID registration. */
 export default function GuestRegistrationForm({ onBack }: { onBack: () => void }) {
-  const [values, setValues] = useState({ fullName: '', email: '', phone: '', password: '', confirmPwd: '', agree: false });
+  const [values, setValues] = useState({ first_name: '', middle_name: '', last_name: '', email: '', phone: '', password: '', confirmPwd: '', agree: false });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -21,7 +21,8 @@ export default function GuestRegistrationForm({ onBack }: { onBack: () => void }
   const submit = async () => {
     if (busy) return;
     const next: Record<string, string> = {};
-    if (!/^\S+(\s+\S+)+$/.test(values.fullName.trim())) next.fullName = 'Enter your first and last name.';
+    if (!values.first_name.trim()) next.first_name = 'First name is required.';
+    if (!values.last_name.trim()) next.last_name = 'Last name is required.';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) next.email = 'Enter a valid email.';
     if (!/^(\+63|0)9\d{9}$/.test(values.phone.replace(/[\s-]/g, ''))) next.phone = 'Enter a Philippine mobile number like 09171234567.';
     if (values.password.length < 8 || !/[A-Za-z]/.test(values.password) || !/\d/.test(values.password)) next.password = 'Use 8 or more characters with letters and numbers.';
@@ -32,14 +33,14 @@ export default function GuestRegistrationForm({ onBack }: { onBack: () => void }
     setBusy(true);
     try {
       const result = await api<{ message?: string }>('/guest/register', { method: 'POST', json: {
-        full_name: values.fullName.trim(), email: values.email.trim(), contact_number: values.phone.trim(),
+        first_name: values.first_name.trim(), middle_name: values.middle_name.trim(), last_name: values.last_name.trim(), email: values.email.trim(), contact_number: values.phone.trim(),
         password: values.password, password_confirmation: values.confirmPwd, agree: true,
       }});
       setNotice(result.message || 'Check your inbox for a verification code.');
       setSubmitted(true);
     } catch (e) {
       if (e instanceof ApiError) {
-        const names: Record<string, string> = { full_name: 'fullName', contact_number: 'phone', password_confirmation: 'confirmPwd' };
+        const names: Record<string, string> = { contact_number: 'phone', password_confirmation: 'confirmPwd' };
         const nextErrors: Record<string, string> = {};
         for (const [key, value] of Object.entries(e.errors)) nextErrors[names[key] ?? key] = value[0];
         setErrors(nextErrors);
@@ -52,8 +53,8 @@ export default function GuestRegistrationForm({ onBack }: { onBack: () => void }
 
   if (submitted) return <EmailCodeVerification initialEmail={values.email.trim()} notice={notice} onBack={onBack} />;
   return <View style={{ gap: 16 }}>
-    <Card bg={C.amber50} border={C.slate200}><T s={13}>Guest account creation is not parking approval. After verifying your email and signing in, you must submit your visit schedule and vehicle details. A temporary QR pass is issued only after staff approval.</T></Card>
-    <Field label="Full Name" placeholder="Juan Dela Cruz" value={values.fullName} onChangeText={value => set('fullName', value)} error={errors.fullName} />
+    <Card bg={C.amber50} border={C.slate200}><T s={13}>Guest account creation is not parking approval. Verify your email, then submit a visit request. Approval is required for a visitor QR pass.</T></Card>
+    {(['first_name', 'middle_name', 'last_name'] as const).map((key, i) => <Field key={key} label={['First Name', 'Middle Name (optional)', 'Last Name'][i]} autoComplete={(['given-name', 'additional-name', 'family-name'] as const)[i]} maxLength={100} value={values[key]} onChangeText={value => set(key, value)} error={errors[key]} />)}
     <Field label="Email Address" keyboardType="email-address" autoCapitalize="none" autoCorrect={false} value={values.email} onChangeText={value => set('email', value)} error={errors.email} />
     <Field label="Contact Number" keyboardType="phone-pad" placeholder="09171234567" value={values.phone} onChangeText={value => set('phone', value)} error={errors.phone} />
     <Field label="Password" placeholder="8+ characters, letters and numbers" autoCapitalize="none" secureTextEntry={!showPassword} value={values.password} onChangeText={value => set('password', value)} error={errors.password} />

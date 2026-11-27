@@ -42,7 +42,12 @@ export default function VehicleDocumentReview({ kind, file, disabled, onChange, 
         callbacks.current.onReading(reading);
         const form = new FormData();
         form.append('document_type', kind === 'OR' ? 'vehicle_or' : 'vehicle_cr');
-        form.append('document', toUploadFile(file) as unknown as Blob, file.name);
+        try { form.append('document', toUploadFile(file) as unknown as Blob, file.name); }
+        catch (error) {
+            setResult(null); callbacks.current.onReading(null);
+            callbacks.current.onError(error instanceof Error ? error.message : 'Choose this document again.');
+            return () => { alive = false; abort.abort(); };
+        }
         api<Result>('/documents/autofill', {
             token, method: 'POST', form, signal: abort.signal, timeoutMs: 120000
         }).then(value => {

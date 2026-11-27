@@ -114,8 +114,8 @@ export type ReviewInput = {
     or: Reading | null;
     cr: Reading | null;
     /** Whether an OR / CR photo is selected. */
-    hasOr: boolean;
-    hasCr: boolean;
+    hasOr: boolean; hasCr: boolean;
+  requireOr?: boolean;
     combined: Record<DetailKey, CombinedDetail>;
     /** The values shown and submitted. */
     details: VehicleDetails;
@@ -162,7 +162,7 @@ export function sourceOf(key: DetailKey, input: Pick<ReviewInput, 'combined' | '
     return input.checked[key] === input.details[key] ? `from the ${d.sources[0]}, checked by you` : `from the ${d.sources[0]}, check this value`;
 }
 export function reviewStatus(input: ReviewInput): ReviewStatus {
-    const { or, cr, hasOr, hasCr, combined, details, edits, checked } = input;
+    const { or, cr, hasOr, hasCr, combined, details, edits, checked, requireOr = true } = input;
     const unedited = (key: DetailKey) => edits[key] === undefined;
     const plateConflict = combined.plate_number.state === 'conflict';
     const plateTaken = unedited('plate_number') && [or, cr].some(r => r?.flags.plate_number === 'conflict');
@@ -202,9 +202,9 @@ export function reviewStatus(input: ReviewInput): ReviewStatus {
         return {
             ...base, tone: 'problem', title: 'Retake needed', message: `Retake or re-upload the ${documentProblems.join(' and ')} (see the message above).`
         };
-    if (!hasOr || !hasCr)
+    if ((requireOr && !hasOr) || !hasCr)
         return {
-            ...base, tone: 'problem', title: 'Document missing', message: `Upload the ${!hasOr ? 'OR' : 'CR'} to continue.`
+            ...base, tone: 'problem', title: 'Document missing', message: `Upload the ${requireOr && !hasOr ? 'OR' : 'CR'} to continue.`
         };
     if (plateConflict)
         return {
@@ -220,9 +220,12 @@ export function reviewStatus(input: ReviewInput): ReviewStatus {
             ...base, tone: 'problem', title: 'Mismatch', message: `The OR and CR show different ${shown}. Enter the value printed on your documents below, or retake the photo that was misread.`
         };
     }
+    if (!requireOr && (!combined.plate_number.value || !combined.model.value)) {
+      return { ...base, tone: 'problem', title: 'Retake needed', message: 'Retake the CR so the plate number and model (series) are readable.' };
+    }
     if (missing.length)
         return {
-            ...base, tone: 'problem', title: 'Missing detail', message: `${capital(list(missing))} could not be read on the OR or CR. Retake the photo or enter ${missing.length > 1 ? 'them' : 'it'} below.`
+            ...base, tone: 'problem', title: 'Missing detail', message: `${capital(list(missing))} could not be read on ${requireOr ? 'the OR or CR' : 'the CR'}. Retake the photo or enter ${missing.length > 1 ? 'them' : 'it'} below.`
         };
     if (toCheck.length) {
         const from = Array.from(new Set(toCheck.flatMap(key => combined[key].sources))).join(' and ');
@@ -231,6 +234,6 @@ export function reviewStatus(input: ReviewInput): ReviewStatus {
         };
     }
     return {
-        ...base, tone: 'success', title: 'OR/CR Match Successful', message: 'The required details were read and no document disagrees. Final approval happens when you register.'
+        ...base, tone: 'success', title: requireOr ? 'OR/CR Match Successful' : 'CR check ready', message: requireOr ? 'The required details were read and no document disagrees. Final approval happens when you register.' : 'The CR is ready for the automatic registration check.'
     };
 }

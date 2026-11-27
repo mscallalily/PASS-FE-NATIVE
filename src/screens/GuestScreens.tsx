@@ -12,7 +12,7 @@ import type { MobileScreen } from './shared';
 
 interface GuestVehicle { vehicle_id: number; plate_number: string; type_name: string; make?: string; model?: string; color?: string; area_name?: string }
 interface VehicleType { vehicle_type_id: number; type_name: string }
-interface GuestRequest { request_id: number; request_status: string; purpose?: string; valid_from?: string; valid_until?: string; review_remarks?: string; plate_number?: string }
+interface GuestRequest { request_id: number; request_status: string; display_status?: string; window_ended?: boolean; purpose?: string; valid_from?: string; valid_until?: string; review_remarks?: string; plate_number?: string }
 interface GuestPass { qr_pass_id: number; pass_code: string; status: string; plate_number?: string; vehicle_type?: string;
   valid_from?: string; valid_until?: string; use_count?: number; max_uses?: number; revoke_reason?: string }
 interface GuestVisit { transaction_id: number; plate_number?: string; ticket_number?: string; status?: string; entry_datetime?: string;
@@ -45,7 +45,7 @@ export function GuestHomeScreen({ user, onNavigate }: { user: MobileUser; onNavi
       ]);
       setLatest(requests.data ?? []);
       setVisits(visits.data ?? []);
-      setCounts({ vehicles: vehicle.data?.length ?? 0, requests: requests.data?.filter(r => r.request_status === 'pending').length ?? 0,
+      setCounts({ vehicles: vehicle.data?.length ?? 0, requests: requests.data?.filter(r => (r.display_status ?? r.request_status) === 'pending' && !r.window_ended).length ?? 0,
         passes: passes.data?.filter(pass => ['active', 'scheduled'].includes(pass.status)).length ?? 0, visits: visits.data?.length ?? 0 });
     } catch (e) { setError(safeError(e)); }
     finally { setLoading(false); }
@@ -59,7 +59,7 @@ export function GuestHomeScreen({ user, onNavigate }: { user: MobileUser; onNavi
     {!!token && <><View style={{ flexDirection: 'row', gap: 9 }}>
       {[['Vehicles', counts.vehicles], ['Pending', counts.requests], ['Passes', counts.passes]].map(([label, value]) => <View key={label} style={{ flex: 1 }}><Card><T s={20} w="bold" c={C.navy}>{value}</T><T s={11} c={C.slate500}>{label}</T></Card></View>)}
     </View><Card><T s={14}>Recorded visits: {counts.visits}</T></Card>
-      {latest.slice(0, 3).map(request => <Card key={request.request_id}><T s={14} w="bold">Request #{request.request_id} · {request.request_status}</T><T s={12}>{request.plate_number ?? 'No plate'} · {request.purpose ?? 'Campus visit'}</T><T s={12}>{request.review_remarks ?? ''}</T></Card>)}
+      {latest.slice(0, 3).map(request => <Card key={request.request_id}><T s={14} w="bold">Request #{request.request_id} · {request.display_status ?? request.request_status}</T><T s={12}>{request.plate_number ?? 'No plate'} · {request.purpose ?? 'Campus visit'}</T><T s={12}>{request.review_remarks ?? ''}</T></Card>)}
       {visits.length > 0 && <Card style={{ gap: 8 }}><T s={15} w="bold" c={C.navy}>Recent parking visits</T>
         {visits.slice(0, 5).map(visit => <View key={visit.transaction_id} style={{ borderTopWidth: 1, borderTopColor: C.slate100, paddingTop: 8 }}>
           <T s={13} w="semibold">{visit.plate_number ?? 'Vehicle'} · {visit.status ?? 'Recorded'}</T>
@@ -189,9 +189,9 @@ export function GuestRequestPortal() {
     </Card>
     {requests.length > 0 && <Card style={{ gap: 9 }}><T s={16} w="bold" c={C.navy}>My requests</T>
       {requests.slice(0, 8).map(request => <View key={request.request_id} style={{ paddingVertical: 8, borderBottomColor: C.slate100, borderBottomWidth: 1 }}>
-        <T s={13} w="semibold">#{request.request_id} · {request.request_status} · {request.plate_number || 'Vehicle'}</T>
+        <T s={13} w="semibold">#{request.request_id} · {request.display_status ?? request.request_status} · {request.plate_number || 'Vehicle'}</T>
         <T s={12}>{request.purpose ?? ''}</T><T s={12}>{request.review_remarks ?? ''}</T>
-        {request.request_status === 'pending' && <Pressable accessibilityRole="button" disabled={busy}
+        {(request.display_status ?? request.request_status) === 'pending' && <Pressable accessibilityRole="button" disabled={busy}
           onPress={() => cancelRequest(request.request_id)} style={{ paddingVertical: 10, alignSelf: 'flex-start' }}>
           <T s={13} c={C.red600} w="semibold">Cancel pending request</T>
         </Pressable>}

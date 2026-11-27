@@ -327,7 +327,7 @@ function ParkingAvailabilitySummaryScreen() {
               </View>
               <ZoneBar free={zone.available} capacity={zone.capacity} height={9} />
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <T s={11} c={C.slate500}>{zone.occupied} occupied · {zone.maintenance} maintenance · {zone.sensor_unavailable} sensor unavailable</T><T s={11} w="semibold" c={freeColor(zone.available)}>{percent}% available</T>
+                <T s={11} c={C.slate500} style={{ flex: 1, marginRight: 8 }}>{zone.occupied} occupied · {zone.maintenance} maintenance · {zone.sensor_unavailable} sensor unavailable</T><T s={11} w="semibold" c={freeColor(zone.available)}>{percent}% available</T>
               </View>
             </Card>;
           })}

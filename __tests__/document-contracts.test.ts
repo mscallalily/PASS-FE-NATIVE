@@ -50,9 +50,9 @@ async function encoded(body: FormData, name?: string) {
     return Buffer.from(result.body).toString('latin1');
 }
 describe('native multipart vehicle and visitor contracts', () => {
-    it('sends OR and CR as real files and preserves vehicle type', async () => {
-        const out = await encoded(vehicleBody(details, image('or'), image('cr')), 'vehicle');
-        expect(out).toContain('name="or_document"; filename="or.png"');
+    it('sends the CR as a real file and preserves vehicle type', async () => {
+        const out = await encoded(vehicleBody(details, image('cr')), 'vehicle');
+        expect(out).not.toContain('name="or_document"');
         expect(out).toContain('name="cr_document"; filename="cr.png"');
         expect(out).toContain('name="vehicle_type"\r\n\r\nSedan');
         expect(out).not.toContain('name="vehicle_photo"');
@@ -60,26 +60,25 @@ describe('native multipart vehicle and visitor contracts', () => {
         expect(out).toContain('\x89PNG');
     });
     it('includes optional vehicle photos and encodes resubmission documents', async () => {
-        expect(await encoded(vehicleBody(details, image('or'), image('cr'), image('car')))).toContain('name="vehicle_photo"; filename="car.png"');
+        expect(await encoded(vehicleBody(details, image('cr'), image('car')))).toContain('name="vehicle_photo"; filename="car.png"');
         await encoded(vehicleBody({
             ...details, plate_number: 'QA1234'
-        }, image('or'), image('cr')), 'resubmit');
+        }, image('cr')), 'resubmit');
     });
     it('rejects missing documents, wrong formats, oversized files and invalid values', () => {
-        expect(() => vehicleBody(details, null, image('cr'))).toThrow('Official Receipt');
-        expect(() => vehicleBody(details, image('or'), null)).toThrow('Certificate');
+        expect(() => vehicleBody(details, null)).toThrow('Certificate');
         expect(() => vehicleBody(details, {
-            ...image('or'), type: 'application/pdf'
-        }, image('cr'))).toThrow('JPG or PNG');
-        expect(() => vehicleBody(details, image('or'), {
+            ...image('cr'), type: 'application/pdf'
+        })).toThrow('JPG or PNG');
+        expect(() => vehicleBody(details, {
             ...image('cr'), size: 6 * 1024 * 1024
         })).toThrow('5 MB');
         expect(() => vehicleBody({
             ...details, year_model: '20'
-        }, image('or'), image('cr'))).toThrow('model year');
+        }, image('cr'))).toThrow('model year');
         expect(() => vehicleBody({
             ...details, color: ''
-        }, image('or'), image('cr'))).toThrow('Complete');
+        }, image('cr'))).toThrow('Complete');
     });
     it('sends all actual-driver fields and both visitor photos', async () => {
         const out = await encoded(visitorBody(draft, image('license'), image('car')), 'visitor');

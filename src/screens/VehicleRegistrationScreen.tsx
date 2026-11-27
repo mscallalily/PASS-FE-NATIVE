@@ -43,7 +43,7 @@ export default function VehicleRegistrationScreen() {
     const licenseEligible = licenseStatus === 'verified' && !!submission?.expiry_date && submission.expiry_date.slice(0, 10) >= campusToday();
     const [vehicles, setVehicles] = useState<Vehicle[]>([]), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [showForm, setShowForm] = useState(false);
     const [page, setPage] = useState(1), [meta, setMeta] = useState<ListMeta | null>(null), [search, setSearch] = useState(''), [appliedSearch, setAppliedSearch] = useState(''), [selectedPlate, setSelectedPlate] = useState('');
-    const [photo, setPhoto] = useState<PickedFile | null>(null), [orFile, setOrFile] = useState<PickedFile | null>(null), [crFile, setCrFile] = useState<PickedFile | null>(null), [or, setOr] = useState<Reading | null>(null), [cr, setCr] = useState<Reading | null>(null);
+    const [photo, setPhoto] = useState<PickedFile | null>(null), [crFile, setCrFile] = useState<PickedFile | null>(null), [cr, setCr] = useState<Reading | null>(null);
     const [edits, setEdits] = useState<Partial<VehicleDetails>>({}), [checked, setChecked] = useState<Partial<VehicleDetails>>({}), [resubmittingId, setResubmittingId] = useState<string | null>(null), [replacementId, setReplacementId] = useState<string | null>(null), [replacementPhoto, setReplacementPhoto] = useState<PickedFile | null>(null);
     const lock = useRef(false), loadRequest = useRef<AbortController | null>(null), alive = useRef(true);
     useEffect(() => {
@@ -53,10 +53,10 @@ export default function VehicleRegistrationScreen() {
             loadRequest.current?.abort();
         };
     }, []);
-    const combined = useMemo(() => combineReadings(or, cr), [or, cr]);
+    const combined = useMemo(() => combineReadings(null, cr), [cr]);
     const form = Object.fromEntries(DOCUMENT_DETAILS.map(key => [key, edits[key] ?? combined[key].value ?? EMPTY_DETAILS[key]])) as VehicleDetails;
     const reviewInput = {
-        or, cr, hasOr: !!orFile, hasCr: !!crFile, combined, details: form, edits, checked
+        or: null, cr, hasOr: false, hasCr: !!crFile, requireOr: false, combined, details: form, edits, checked
     }, review = reviewStatus(reviewInput);
     const load = useCallback(async () => {
         if (!token)
@@ -105,19 +105,17 @@ export default function VehicleRegistrationScreen() {
         return () => clearInterval(timer);
     }, [processing, load]);
     const reset = () => {
-        setOrFile(null);
         setCrFile(null);
-        setOr(null);
         setCr(null);
         setPhoto(null);
         setEdits({});
         setChecked({});
         setError('');
     };
-    const choose = (kind: 'OR' | 'CR', file: PickedFile | null) => {
+    const choose = (file: PickedFile | null) => {
         if (lock.current)
             return;
-        const problem = file && photoProblem(file, kind);
+        const problem = file && photoProblem(file, 'Certificate of Registration (CR)');
         if (problem) {
             setError(problem);
             return;
@@ -125,14 +123,8 @@ export default function VehicleRegistrationScreen() {
         setEdits({});
         setChecked({});
         setError('');
-        if (kind === 'OR') {
-            setOrFile(file);
-            setOr(null);
-        }
-        else {
-            setCrFile(file);
-            setCr(null);
-        }
+        setCrFile(file);
+        setCr(null);
     };
     async function write(work: () => Promise<void>) {
         if (lock.current || !token)
@@ -157,13 +149,13 @@ export default function VehicleRegistrationScreen() {
     const register = () => write(async () => {
         if (!licenseEligible)
             throw new Error('Check your verified, unexpired driver’s license before submitting.');
-        if (review.tone !== 'success')
-            throw new Error(review.message);
+        if (!crFile || review.tone === 'reading')
+            throw new Error('Upload the CR and wait for the reader.');
         const result = await api<{
             vehicle_id: number;
             message: string;
         }>(resubmittingId ? `/vehicles/${resubmittingId}/resubmit` : '/vehicles', {
-            token, method: 'POST', form: vehicleBody(form, orFile, crFile, photo), timeoutMs: 120000
+            token, method: 'POST', form: vehicleBody(form, crFile, photo), timeoutMs: 120000
         });
         if (!result.vehicle_id || typeof result.message !== 'string')
             throw new Error('PASS returned an incomplete registration response. Refresh your vehicles before submitting again.');
@@ -204,7 +196,7 @@ export default function VehicleRegistrationScreen() {
             await load();
         }
     });
-    return <Frame topInset={false} bottomPad={96}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>OR/CR registration, status and entry selection</T></NavyHeader>
+    return <Frame topInset={false} bottomPad={96}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>CR registration, status and entry selection</T></NavyHeader>
   <View style={{
         padding: 20, gap: 14
     }}>
@@ -232,7 +224,7 @@ export default function VehicleRegistrationScreen() {
         {!vehicle.selectedForUse && <Btn label="Use this vehicle" py={10} disabled={!eligible || busy} onPress={() => {
                 void select(vehicle);
             }}/>}
-        {vehicle.canResubmit && <Btn label="Correct and resubmit OR/CR" py={10} bg={C.blue50} color={C.royal} disabled={busy || !licenseEligible} onPress={() => {
+        {vehicle.canResubmit && <Btn label="Correct and resubmit CR" py={10} bg={C.blue50} color={C.royal} disabled={busy || !licenseEligible} onPress={() => {
                 reset();
                 setResubmittingId(id);
                 setShowForm(true);
@@ -256,8 +248,8 @@ export default function VehicleRegistrationScreen() {
     }}/>
     {showForm && <Card style={{
             gap: 14
-        }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your OR and CR'}</T><T s={12} c={C.slate600}>Photograph both documents. PASS fills the vehicle details; compare them with the originals. The server checks both photos again before automatic approval.</T>
-      <VehicleDocumentReview kind="OR" file={orFile} disabled={busy} onChange={file => choose('OR', file)} onReading={setOr} onError={setError}/><VehicleDocumentReview kind="CR" file={crFile} disabled={busy} onChange={file => choose('CR', file)} onReading={setCr} onError={setError}/>
+        }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your CR'}</T><T s={12} c={C.slate600}>Upload a clear photo of your CR and check the vehicle details. PASS reads the CR again before approval.</T>
+      <VehicleDocumentReview kind="CR" file={crFile} disabled={busy} onChange={choose} onReading={setCr} onError={setError}/>
       <Card bg={review.tone === 'success' ? C.green50 : C.blue50}><T s={14} w="semibold">{review.title}</T><T s={12}>{review.message}</T>{review.basis.map((basis, i) => <T key={i} s={11} c={C.slate600}>{basis}</T>)}</Card>
       <View pointerEvents={busy ? 'none' : 'auto'} style={{
             gap: 11
@@ -279,7 +271,7 @@ export default function VehicleRegistrationScreen() {
                 paddingVertical: 9
             }}><T s={12} c={C.royal}>□ I checked this value against the document.</T></Pressable>}
       </View>)}</View>
-      <FileUpload label="Vehicle photo (optional)" file={photo} onChange={setPhoto} onError={setError} imagesOnly disabled={busy}/><Btn label={resubmittingId ? 'Submit corrected OR/CR' : 'Register vehicle'} disabled={busy || !licenseEligible || review.tone !== 'success'} loading={busy} onPress={() => {
+      <FileUpload label="Vehicle photo (optional)" file={photo} onChange={setPhoto} onError={setError} imagesOnly disabled={busy}/><Btn label={resubmittingId ? 'Submit corrected CR' : 'Register vehicle'} disabled={busy || !licenseEligible || !crFile || review.tone === 'reading'} loading={busy} onPress={() => {
             void register();
         }}/>
     </Card>}

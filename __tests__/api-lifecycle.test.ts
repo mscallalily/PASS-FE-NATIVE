@@ -13,6 +13,12 @@ afterEach(() => {
     jest.useRealTimers();
 });
 describe('bounded API bodies and authoritative session rejection', () => {
+    it('explains proxy upload limits even when the proxy returns HTML', async () => {
+        (fetch as jest.Mock).mockResolvedValue({ ok: false, status: 413, json: async () => { throw new Error('HTML response'); } });
+        await expect(api('/licenses', { method: 'POST' })).rejects.toMatchObject({
+            code: 'upload_too_large', status: 413, message: expect.stringContaining('smaller photos'),
+        });
+    });
     it.each([null, 'not an object', 42])('rejects malformed success %s', async (data) => {
         (fetch as jest.Mock).mockResolvedValue(response(200, data));
         await expect(api('/me')).rejects.toMatchObject({

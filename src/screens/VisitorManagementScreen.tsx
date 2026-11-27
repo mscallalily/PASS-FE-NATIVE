@@ -14,6 +14,7 @@ import { NavyHeader } from './shared';
 type Visitor = {
     visitor_id: number;
     first_name: string;
+    middle_name?: string | null;
     last_name: string;
     contact_number: string;
     is_blacklisted: boolean;
@@ -31,6 +32,7 @@ type Options = {
 type Row = {
     request_id: number;
     request_status: string;
+    display_status?: string;
     purpose: string;
     valid_from: string;
     valid_until: string;
@@ -212,7 +214,7 @@ export default function VisitorManagementScreen({ back }: {
     };
     if (!token || !allowed)
         return <Frame><Card><T s={14} c={C.red700}>Your account cannot manage visitor requests.</T></Card></Frame>;
-    const active = rows.filter(row => !search.trim() || JSON.stringify([row.visitor.name, row.vehicle.plate_number, row.request_status, row.purpose]).toLowerCase().includes(search.trim().toLowerCase()));
+    const active = rows.filter(row => !search.trim() || JSON.stringify([row.visitor.name, row.vehicle.plate_number, row.display_status ?? row.request_status, row.purpose]).toLowerCase().includes(search.trim().toLowerCase()));
     const field = (key: keyof VisitorDraft, label: string, extra: React.ComponentProps<typeof Field> = {}) => <Field key={key} label={label} accessibilityLabel={label} value={draft[key]} editable={!busy} onChangeText={value => edit(key, value)} {...extra}/>;
     return <Frame topInset={false} bottomPad={60}><NavyHeader pb={26}><Pressable onPress={back} accessibilityRole="button" accessibilityLabel="Back to workspace" style={{
         flexDirection: 'row', gap: 8, paddingVertical: 10
@@ -235,16 +237,16 @@ export default function VisitorManagementScreen({ back }: {
       <View pointerEvents={busy ? 'none' : 'auto'}><Select label="Visitor record" value={draft.visitor_id} options={[{
                 value: '', label: 'New visitor'
             }, ...options.visitors.map(v => ({
-                value: String(v.visitor_id), label: `${v.first_name} ${v.last_name}${v.is_blacklisted ? ' (blacklisted)' : ''}`
+                value: String(v.visitor_id), label: `${[v.first_name, v.middle_name, v.last_name].filter(Boolean).join(' ')}${v.is_blacklisted ? ' (blacklisted)' : ''}`
             }))]} onChange={value => {
             const v = options.visitors.find(v => String(v.visitor_id) === value);
             setDraft(previous => ({
-                ...previous, visitor_id: value, first_name: v?.first_name ?? '', last_name: v?.last_name ?? '', contact_number: v?.contact_number ?? '', plate_number: '', driver_name: v ? `${v.first_name} ${v.last_name}` : ''
+                ...previous, visitor_id: value, first_name: v?.first_name ?? '', middle_name: v?.middle_name ?? '', last_name: v?.last_name ?? '', contact_number: v?.contact_number ?? '', plate_number: '', driver_name: v ? [v.first_name, v.middle_name, v.last_name].filter(Boolean).join(' ') : ''
             }));
         }}/></View>
       {!draft.visitor_id && <>{field('first_name', 'Visitor first name', {
             maxLength: 100
-        })}{field('last_name', 'Visitor surname', {
+        })}{field('middle_name', 'Visitor middle name (optional)')}{field('last_name', 'Visitor surname', {
             maxLength: 100
         })}{field('contact_number', 'Visitor contact number', {
             keyboardType: 'phone-pad', maxLength: 30
@@ -284,7 +286,7 @@ export default function VisitorManagementScreen({ back }: {
     {!loading && !error && !active.length && <Card><T s={13}>No matching visitor requests.</T></Card>}
     {active.map(row => <Card key={row.request_id} style={{
             gap: 9
-        }}><T s={17} w="bold" c={C.navy}>{row.vehicle.plate_number} · {row.visitor.name}</T><T s={12}>Request #{row.request_id} · {row.request_status}</T><T s={12}>{row.purpose}</T><T s={12}>{manilaDateTime(row.valid_from)} → {manilaDateTime(row.valid_until)}</T>{!!row.review_remarks && <T s={12}>{row.review_remarks}</T>}
+        }}><T s={17} w="bold" c={C.navy}>{row.vehicle.plate_number} · {row.visitor.name}</T><T s={12}>Request #{row.request_id} · {row.display_status ?? row.request_status}</T><T s={12}>{row.purpose}</T><T s={12}>{manilaDateTime(row.valid_from)} → {manilaDateTime(row.valid_until)}</T>{!!row.review_remarks && <T s={12}>{row.review_remarks}</T>}
       <Btn label={selected === row.request_id ? 'Close request details' : `Inspect request #${row.request_id}`} py={10} bg={C.blue50} color={C.royal} disabled={busy} onPress={() => choose(row.request_id)}/>
       {selected === row.request_id && <View style={{
                 gap: 11

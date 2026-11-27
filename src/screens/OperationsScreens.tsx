@@ -209,27 +209,25 @@ function Summary({ token }: {
     const [data, setData] = useState<Record<string, any> | null>(null);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError('');
-        try {
-            const r = await api<any>('/admin/dashboard', {
-                token
-            });
-            setData({
-                ...(r.summary ?? {}), ...(r.today_activity ?? {})
-            });
-        }
-        catch (e) {
-            setError(e instanceof Error ? e.message : 'Unable to load administrator summary.');
-        }
-        finally {
-            setLoading(false);
-        }
-    }, [token]);
+    const [revision, setRevision] = useState(0);
     useEffect(() => {
+        let active = true, pending = false;
+        const controller = new AbortController();
+        const load = async () => {
+            if (pending || AppState.currentState !== 'active') return;
+            pending = true;
+            try {
+                const r = await api<any>('/admin/dashboard', { token, signal: controller.signal });
+                if (active) { setData({ ...(r.summary ?? {}), ...(r.today_activity ?? {}) }); setError(''); }
+            } catch (e) {
+                if (active) setError(e instanceof Error ? e.message : 'Unable to load administrator summary.');
+            } finally { pending = false; if (active) setLoading(false); }
+        };
         void load();
-    }, [load]);
+        const timer = setInterval(() => void load(), 5000);
+        const listener = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
+        return () => { active = false; controller.abort(); clearInterval(timer); listener.remove(); };
+    }, [token, revision]);
     const order = ['total_users', 'pending_approvals', 'total_vehicles', 'pending_vehicle_authorizations', 'total_rfid_tags', 'assigned_rfid_tags', 'available_rfid_tags', 'entries', 'exits'];
     const labels: Record<string, string> = {
         total_users: 'Registered users', pending_approvals: 'Pending accounts', total_vehicles: 'Registered vehicles', pending_vehicle_authorizations: 'Pending vehicles', total_rfid_tags: 'RFID tags', assigned_rfid_tags: 'Assigned tags', available_rfid_tags: 'Available tags', entries: 'Entries today', exits: 'Exits today'
@@ -244,7 +242,7 @@ function Summary({ token }: {
     }}>{order.filter(key => key in data).map(key => <View key={key} style={{
         width: '47%', flexGrow: 1
     }}><StatCard label={labels[key]} value={data[key]}/></View>)}</View>}
-    <Pressable onPress={() => void load()} accessibilityRole="button" style={{
+    <Pressable onPress={() => { setLoading(true); setRevision(value => value + 1); }} accessibilityRole="button" style={{
         flexDirection: 'row', gap: 8, paddingVertical: 8, alignItems: 'center'
     }}><RefreshCcw color={C.royal} size={15}/><T s={13} w="medium" c={C.royal}>Refresh statistics</T></Pressable>
   </View>;
@@ -360,12 +358,14 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
     const [expanded, setExpanded] = useState<Record<string, boolean>>({});
     const [busy, setBusy] = useState(false);
     const [code, setCode] = useState('');
+    const [crReasons, setCrReasons] = useState<Record<number, string>>({});
+    const [inspectedCrs, setInspectedCrs] = useState<Record<number, boolean>>({});
     const [licenseReviewReasons, setLicenseReviewReasons] = useState<Record<number, string>>({});
     const [inspectedLicenses, setInspectedLicenses] = useState<Record<number, boolean>>({});
     const actionLock = useRef(false), requestRef = useRef<AbortController | null>(null);
     const [inviteFormOpen, setInviteFormOpen] = useState(false);
     const [invite, setInvite] = useState({
-        first_name: '', last_name: '', email: '', user_code: '', contact_number: '', role: 'parking_staff'
+        first_name: '', middle_name: '', last_name: '', email: '', user_code: '', contact_number: '', role: 'parking_staff'
     });
     const [plate, setPlate] = useState('');
     const [direction, setDirection] = useState<'entry' | 'exit'>('entry');
@@ -558,7 +558,17 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
       {module === 'authorizations' && r.authorization_status === 'approved' && <Btn label="Suspend authorization" bg={C.red600} py={10} disabled={busy} onPress={() => confirm('Suspend authorization', `/vehicles/authorizations/${r.authorization_id}/suspend`, 'PATCH', {
             reason: 'Suspended by the parking administrator.'
         })}/>}
-      {module === 'authorizations' && r.authorization_status === 'pending' && <T s={12} c={C.slate600}>Vehicle decisions use the automatic OR/CR check. The owner must correct or resubmit rejected documents; staff cannot manually approve this vehicle.</T>}
+      {module === 'authorizations' && r.authorization_status === 'pending' && r.document_check_status === 'pending_review' && <View>
+        <T s={13} w="semibold">Pending CR review</T>
+        <T s={12}>{[r.plate_number, r.vehicle_type, r.make, r.model, r.color, r.year_model].filter(Boolean).join(' · ')}</T>
+        {!!r.remarks && <T s={12}>{r.remarks}</T>}
+        <PrivateDocumentPreview path={`/vehicles/${r.vehicle_id}/documents/cr`} label="Certificate of Registration" onInspected={ready => setInspectedCrs(previous => previous[id] === ready ? previous : { ...previous, [id]: ready })}/>
+        <T s={12}>Approve only after comparing these details with the CR and checking any printed validity date.</T>
+        <Field label="Reason for returning" value={crReasons[id] ?? ''} onChangeText={value => setCrReasons(previous => ({ ...previous, [id]: value }))} maxLength={255}/>
+        <Btn label="Confirm CR and approve" py={10} disabled={busy || !inspectedCrs[id]} onPress={() => confirm('Approve vehicle', `/vehicles/authorizations/${id}/review`, 'PATCH', { decision: 'approve', confirmed_cr: true })}/>
+        <Btn label="Return for correction" py={10} disabled={busy || !crReasons[id]?.trim()} onPress={() => confirm('Return vehicle registration', `/vehicles/authorizations/${id}/review`, 'PATCH', { decision: 'return', reason: crReasons[id].trim() })}/>
+      </View>}
+      {module === 'authorizations' && r.authorization_status === 'pending' && r.document_check_status !== 'pending_review' && <T s={12} c={C.slate600}>Vehicle decisions use the automatic CR check. Staff can act when the status is Pending CR review.</T>}
       {module === 'authorizations' && r.authorization_status === 'suspended' && <Btn label="Lift suspension" py={10} disabled={busy} onPress={() => confirm('Lift suspension', `/vehicles/authorizations/${r.authorization_id}/lift-suspension`, 'PATCH')}/>}
       {module === 'violations' && r.violation_status === 'open' && <Btn label="Acknowledge incident" py={10} disabled={busy} onPress={() => confirm('Acknowledge incident', `/violations/${r.violation_id}`, 'PATCH', {
             action: 'acknowledge'
@@ -586,7 +596,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
         {inviteFormOpen && <View style={{
                 gap: 11
             }}>
-          {(['first_name', 'last_name', 'email', 'user_code', 'contact_number'] as const).map(key => <Field key={key} label={pretty(key)} value={invite[key]} autoCapitalize={key === 'email' ? 'none' : key === 'contact_number' ? 'none' : 'characters'} onChangeText={value => setInvite(previous => ({
+          {(['first_name', 'middle_name', 'last_name', 'email', 'user_code', 'contact_number'] as const).map(key => <Field key={key} label={key === 'middle_name' ? 'Middle name (optional)' : pretty(key)} value={invite[key]} autoCapitalize={key === 'email' ? 'none' : key === 'contact_number' ? 'none' : 'characters'} onChangeText={value => setInvite(previous => ({
                     ...previous, [key]: value
                 }))}/>)}
           <T s={12} w="semibold">Requested role</T>
@@ -604,7 +614,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
               <T s={13}>{invite.role === option.role ? '✓ ' : ''}{option.label}</T>
             </Pressable>)}
           <Btn label="Confirm and send invitation" disabled={busy || !invite.first_name.trim() || !invite.last_name.trim() || !invite.email.trim() || !invite.user_code.trim()} onPress={() => confirm('Invite privileged account', '/admin/account-invitations', 'POST', {
-                    first_name: invite.first_name.trim(), last_name: invite.last_name.trim(), email: invite.email.trim(),
+                    first_name: invite.first_name.trim(), middle_name: invite.middle_name.trim(), last_name: invite.last_name.trim(), email: invite.email.trim(),
                     user_code: invite.user_code.trim().toUpperCase(), role: invite.role,
                     ...(invite.contact_number.trim() ? {
                         contact_number: invite.contact_number.trim()

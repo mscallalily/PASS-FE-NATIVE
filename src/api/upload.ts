@@ -9,5 +9,12 @@ import type { PickedFile } from '../components/ui';
  * It does accept `File` objects from `expo-file-system`, which read the bytes from the local file.
  */
 export function toUploadFile(picked: PickedFile): File {
-  return new File(picked.uri);
+  if (!['image/jpeg', 'image/png', 'application/pdf'].includes(picked.type)) throw new Error('Choose a JPG, PNG or PDF document.');
+  const file = new File(picked.uri);
+  if (file.exists === false) throw new Error('This document is no longer available on your device. Choose it again.');
+  // Picker size metadata is optional. Check the local file too before encoding it.
+  const size = typeof file.size === 'number' ? file.size : picked.size;
+  if (typeof size === 'number' && size > 5 * 1024 * 1024) throw new Error('File must be 5 MB or smaller.');
+  if (file.exists === true && size === 0) throw new Error('This file is empty. Choose another document.');
+  return file;
 }

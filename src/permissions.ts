@@ -34,7 +34,7 @@ export const MODULES: Record<ModuleKey, ModuleSpec> = {
         title: 'System Settings', endpoint: '/admin/system-settings', roles: admin, group: 'administration', description: 'Institution and application configuration'
     },
     authorizations: {
-        title: 'Vehicle Authorizations', endpoint: '/vehicles/authorizations', roles: managers, group: 'reviews', description: 'Automatic OR/CR results, validity and suspension'
+        title: 'Vehicle Authorizations', endpoint: '/vehicles/authorizations', roles: managers, group: 'reviews', description: 'Automatic CR results and suspension'
     },
     'licenses-review': {
         title: 'License Verification', endpoint: '/licenses', roles: managers, group: 'reviews', description: 'Review submitted driver documents'

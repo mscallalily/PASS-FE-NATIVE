@@ -42,7 +42,7 @@ export function Frame({ bg = C.bg, children, centered = false, bottomPad = 0, to
             centered && {
                 justifyContent: 'center'
             },
-        ]} keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.royal} colors={[C.royal]}/> : undefined} showsVerticalScrollIndicator={false}>
+        ]} automaticallyAdjustKeyboardInsets keyboardDismissMode="on-drag" keyboardShouldPersistTaps="handled" refreshControl={onRefresh ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={C.royal} colors={[C.royal]}/> : undefined} showsVerticalScrollIndicator={false}>
       {children}
     </ScrollView>);
 }
@@ -81,7 +81,7 @@ export function Btn({ label, onPress, disabled, loading, bg = C.royal, color = C
                 borderWidth: border ? 1 : 0, borderColor: border,
             }, style]}>
       {loading ? <ActivityIndicator color={color}/> : icon}
-      <Text style={txt(16, 'bold', color)}>{label}</Text>
+      <Text style={[txt(16, 'bold', color), { flexShrink: 1, textAlign: 'center' }]}>{label}</Text>
     </Pressable>);
 }
 export function Field({ label, error, right, style, multiline, ...props }: TextInputProps & {
@@ -96,7 +96,7 @@ export function Field({ label, error, right, style, multiline, ...props }: TextI
             marginBottom: 6
         }]}>{label}</Text> : null}
       <View>
-        <TextInput {...props} multiline={multiline} placeholderTextColor={C.slate400} onFocus={e => {
+        <TextInput {...props} accessibilityLabel={props.accessibilityLabel ?? label} multiline={multiline} placeholderTextColor={C.slate400} onFocus={e => {
         setFocus(true);
         props.onFocus?.(e);
     }} onBlur={e => {

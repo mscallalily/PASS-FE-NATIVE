@@ -1,6 +1,6 @@
 import { isCollegeDepartment } from '../services/registrationDepartments';
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Image, Pressable, Share, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Pressable, Share, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import QRCode from 'react-native-qrcode-svg';
 import { api, ApiError } from '../api/client';
@@ -15,8 +15,8 @@ type Category = 'college' | 'employee' | 'shs';
 type Draft = { email: string; registration_category: Category; first_name: string; middle_name: string; last_name: string; suffix: string; birth_date: string; user_code: string; department: string; contact_number: string; year_level: string; section: string };
 type IdCheck = { status: 'passed' | 'retake' | 'unavailable'; message: string; fields: Record<string, string>; profile_fields: Record<string, string>; receipt: string | null };
 const ID_LABELS: Record<string, string> = { first_name: 'First name', last_name: 'Surname', middle_initial: 'Middle initial', suffix: 'Suffix', user_code: 'Institutional ID number' };
-type License = { status: 'passed' | 'blocked' | 'retake' | 'unavailable'; message: string; fields: Record<string, string | null>; reasons: string[] };
-type Status = { email_verified: boolean; completed: boolean; expires_at: string; license_processing: boolean; license: License | null };
+type License = { status: 'passed' | 'blocked' | 'retake' | 'unavailable' | 'pending_review'; message: string; fields: Record<string, string | null>; reasons: string[] };
+type Status = { email_verified: boolean; completed: boolean; school_id_status?: 'matched' | 'pending_review'; expires_at: string; license_processing: boolean; license: License | null };
 type Session = { id: string; key: string };
 type Department = { department_id: number; department_code: string; department_name: string };
 const INITIAL: Draft = { email: '', registration_category: 'college', first_name: '', middle_name: '', last_name: '', suffix: '', birth_date: '', user_code: '', department: '', contact_number: '', year_level: '', section: '' };
@@ -28,6 +28,7 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
   const [code, setCode] = useState(''), [password, setPassword] = useState(''), [confirmation, setConfirmation] = useState(''), [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false), [uploading, setUploading] = useState(false), [message, setMessage] = useState(''), [error, setError] = useState('');
   const [errors, setErrors] = useState<Record<string, string[]>>({}), [file, setFile] = useState<PickedFile | null>(null), [handoff, setHandoff] = useState<{ url: string; expires: string } | null>(null);
+  const [pendingAccount, setPendingAccount] = useState(false);
   const [done, setDone] = useState(false), [expired, setExpired] = useState(false), [now, setNow] = useState(Date.now());
   const [idFile, setIdFile] = useState<PickedFile | null>(null), [idCheck, setIdCheck] = useState<IdCheck | null>(null), [readingId, setReadingId] = useState(false);
   const autoIdChecked = useRef<PickedFile | null>(null);
@@ -44,7 +45,7 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
       pending = true; const g = generation.current;
       try {
         const r = await api<{ data: Status }>(`/registration/sessions/${session.id}`, { headers: { 'X-Registration-Key': session.key } });
-        if (current && g === generation.current) { setStatus(r.data); if (r.data.license?.status === 'passed') setHandoff(null); }
+        if (current && g === generation.current) { setStatus(r.data); if (r.data.license?.status === 'pending_review') setHandoff(null); }
       } catch (e) { if (current && e instanceof ApiError && [404, 410].includes(e.status)) { setExpired(true); setError(e.message); } }
       finally { pending = false; }
     };
@@ -71,7 +72,7 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
   });
   const readId = () => act(async () => {
     if (!idFile) throw new Error('Upload your institutional ID first.');
-    setReadingId(true); const form = new FormData(); form.append('registration_category', draft.registration_category); form.append('school_id_file', toUploadFile(idFile) as unknown as Blob, idFile.name);
+    const form = new FormData(); form.append('registration_category', draft.registration_category); form.append('school_id_file', toUploadFile(idFile) as unknown as Blob, idFile.name); setReadingId(true);
     try {
       const r = await api<{ data: IdCheck }>('/registration/institutional-id', { form, timeoutMs: 110000 });
       setIdCheck(r.data); setMessage(r.data.message);
@@ -107,7 +108,7 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
   });
   const checkPhoto = () => act(async () => {
     if (!file) throw new Error('Take or choose a photo first.');
-    setUploading(true); setHandoff(null); const form = new FormData(); form.append('license_file', toUploadFile(file) as unknown as Blob, file.name);
+    const form = new FormData(); form.append('license_file', toUploadFile(file) as unknown as Blob, file.name); setUploading(true); setHandoff(null);
     try { const r = await call<{ data: Status }>('/license', { form, timeoutMs: 110000 }); setStatus(r.data); setMessage(r.data.license?.message || 'License check finished.'); setFile(null); selectedRef.current = false; }
     finally { setUploading(false); }
   });
@@ -130,14 +131,15 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
     setSession(null); setStatus(null); setIdFile(null); setIdCheck(null); setDraft(d => ({ ...INITIAL, email: d.email })); setStep(0); setHandoff(null); setExpired(false); setFile(null); selectedRef.current = false; setPassword(''); setConfirmation(''); setAgree(false); setCode(''); setMessage('Upload your institutional ID again, then verify your email and license.');
   });
   const submit = () => act(async () => {
-    if (!session || status?.license?.status !== 'passed' || file) throw new Error('Pass the current license photo check first.');
-    await api('/register', { headers: { 'X-Registration-Key': session.key }, json: { session_id: session.id, password, password_confirmation: confirmation, agree } });
+    if (!session || status?.license?.status !== 'pending_review' || file) throw new Error('Check the current license photo first.');
+    const result = await api<{ user: { accountStatus: string } }>('/register', { headers: { 'X-Registration-Key': session.key }, json: { session_id: session.id, password, password_confirmation: confirmation, agree } });
+    setPendingAccount(result.user.accountStatus === 'pending');
     setPassword(''); setConfirmation(''); setHandoff(null); setFile(null); setDone(true);
   });
   const field = (key: keyof Draft, label: string, placeholder = '', keyboardType: React.ComponentProps<typeof Field>['keyboardType'] = 'default') => <Field key={key} label={label} accessibilityLabel={label} placeholder={placeholder} value={draft[key]} onChangeText={value => setDraft(d => ({ ...d, [key]: value }))} error={errors[key]?.[0]} keyboardType={keyboardType} autoCapitalize={key === 'email' ? 'none' : 'words'} autoCorrect={false} editable={!busy} />;
-  const working = busy || !!status?.license_processing, license = status?.license, canContinue = license?.status === 'passed' && !file && !working && !expired;
+  const working = busy || !!status?.license_processing, license = status?.license, canContinue = license?.status === 'pending_review' && !file && !working && !expired;
   const details = () => <View style={{ gap: 10, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}>{Object.entries(LABELS).map(([key, label]) => <View key={key}><T s={12} c={C.slate500}>{label}</T><T s={15} w="semibold" c={C.navy}>{license?.fields[key] || 'Could not be read'}</T></View>)}</View>;
-  if (done || status?.completed) return <View style={{ gap: 18 }}><T s={22} w="head" c={C.navy}>Your PASS account is ready</T><T s={14} c={C.slate600}>Your institutional ID, email and license checks passed. Sign in to register your vehicle.</T><Btn label="Go to sign in" onPress={onBackToLogin} /></View>;
+  if (done || status?.completed) return <View style={{ gap: 18 }}><T s={22} w="head" c={C.navy}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Registration pending review' : 'Your PASS account is ready'}</T><T s={14} c={C.slate600}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Staff will review your documents before activation. Sign in to check the status.' : 'Your institutional ID, email and license checks passed. You can now sign in.'}</T><Btn label="Go to sign in" onPress={onBackToLogin} /></View>;
   return <View style={{ gap: 16 }}>
     <View style={{ flexDirection: 'row', gap: 6 }}>{REGISTRATION_STEPS.map((label, i) => <View key={label} style={{ flex: 1 }}><View style={{ height: 5, borderRadius: 4, marginBottom: 6, backgroundColor: i <= step ? C.royal : C.slate200 }} /><T s={10} w={i === step ? 'bold' : 'regular'} c={i === step ? C.royal : C.slate500}>{i + 1}. {label}</T></View>)}</View>
     {!!error && <ErrorBox>{error}</ErrorBox>}
@@ -151,7 +153,7 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
       <View style={{ flexDirection: 'row', gap: 10 }}><Btn label="Take ID photo" onPress={() => chooseId(true)} disabled={busy} style={{ flex: 1 }} /><Btn label="Upload institutional ID" onPress={() => chooseId(false)} disabled={busy} bg={C.blue50} color={C.royal} style={{ flex: 1 }} /></View>
       <T s={11} c={C.slate500}>JPG/PNG front · up to 5 MB. Frame the full card upright, close to its edges, without glare.</T>
       {idFile && <Image source={{ uri: idFile.uri }} style={{ width: '100%', height: 230, borderRadius: 12 }} resizeMode="contain" accessibilityLabel="Selected institutional ID" />}
-      {readingId && <T s={13} c={C.royal}>Reading the printed ID details… Keep this screen open.</T>}
+      {readingId && <View accessibilityLiveRegion="polite" style={{ gap: 8, flexDirection: 'row', alignItems: 'center' }}><ActivityIndicator color={C.royal} /><T s={13} c={C.royal} style={{ flex: 1 }}>Uploading and reading your ID… Keep this screen open.</T></View>}
       {idFile && !busy && <Btn label="Read ID again" onPress={readId} bg={C.blue50} color={C.royal} />}
       {idCheck && <View accessibilityLiveRegion="polite" style={{ gap: 10, padding: 16, borderWidth: 1, borderColor: idCheck.status === 'passed' ? C.green200 : C.slate200, borderRadius: 12 }}><T s={16} w="bold" c={C.navy}>{idCheck.status === 'passed' ? 'ID details filled automatically' : idCheck.status === 'unavailable' ? 'ID reader unavailable' : 'Retake your ID photo'}</T><T s={13} c={C.slate600}>{idCheck.message}</T>{idCheck.status === 'passed' && Object.entries(ID_LABELS).map(([key, label]) => <View key={key}><T s={12} c={C.slate500}>{label}</T><T s={15} w="semibold" c={C.navy}>{idCheck.fields[key] || 'Not printed'}</T></View>)}</View>}
       {idCheck?.status === 'passed' && <View style={{ gap: 14 }}>
@@ -167,10 +169,10 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
     {step === 2 && <View style={{ gap: 14 }}><T s={18} w="bold" c={C.navy}>Driver’s license front</T><T s={13} c={C.slate600}>Keep all four corners visible. Hold the camera parallel to the card, in good light and without glare. The extracted details cannot be edited.</T>
       <View style={{ flexDirection: 'row', gap: 10 }}><Btn label="Take photo" onPress={() => choose(true)} disabled={working} style={{ flex: 1 }} /><Btn label="Choose photo" onPress={() => choose(false)} disabled={working} bg={C.blue50} color={C.royal} style={{ flex: 1 }} /></View>
       {file && <><Image source={{ uri: file.uri }} style={{ width: '100%', height: 210, borderRadius: 12 }} resizeMode="contain" accessibilityLabel="Selected license photo" /><Btn label="Check this photo" onPress={checkPhoto} disabled={working} /></>}
-      {working && <T s={13} c={C.royal}>{uploading ? 'Reading your license… This can take up to 90 seconds. Keep this screen open.' : 'Please wait for the current check…'}</T>}
+      {working && <View accessibilityLiveRegion="polite" style={{ gap: 8, flexDirection: 'row', alignItems: 'center' }}><ActivityIndicator color={C.royal} /><T s={13} c={C.royal} style={{ flex: 1 }}>{uploading ? 'Uploading and checking your license… This can take up to 90 seconds.' : 'Please wait for the current check…'}</T></View>}
       <Btn label="Continue on another device" bg={C.blue50} color={C.royal} disabled={working || !!file} onPress={createLink} />
       {handoff && <View style={{ gap: 12, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}><T s={13} c={C.slate600}>Scan using the camera on your other device. The photo will return to this registration.</T><View style={{ alignSelf: 'center', padding: 8, backgroundColor: C.white }}><QRCode value={handoff.url} size={190} /></View><T s={12} c={C.slate500}>{Date.parse(handoff.expires) > now ? `Expires in ${Math.ceil((Date.parse(handoff.expires) - now) / 60000)} minute(s).` : 'The link expired. Generate a new one.'}</T>{/https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|\/)/i.test(API_URL) && <T s={12} c={C.red500}>This server address works only on this device. Use your laptop’s Wi-Fi IP in EXPO_PUBLIC_API_URL for a phone link.</T>}<Btn label="Share temporary link" onPress={() => act(async () => { await Share.share({ message: handoff.url }); })} disabled={busy} /><Btn label="Cancel phone link" bg={C.blue50} color={C.royal} disabled={busy} onPress={() => act(async () => { await call('/handoff', { method: 'DELETE' }); setHandoff(null); })} /></View>}
-      {license && <View accessibilityLiveRegion="polite" style={{ gap: 10, borderWidth: 1, borderColor: license.status === 'passed' ? C.green200 : C.slate200, borderRadius: 12, padding: 14 }}><T s={16} w="bold" c={C.navy}>{license.status === 'passed' ? 'License checks passed' : license.status === 'blocked' ? 'Registration blocked' : license.status === 'unavailable' ? 'Reader unavailable' : 'Retake your photo'}</T><T s={13} c={C.slate600}>{license.message}</T>{license.reasons.map(r => <T s={12} c={C.slate600} key={r}>{r}</T>)}{details()}</View>}
+      {license && <View accessibilityLiveRegion="polite" style={{ gap: 10, borderWidth: 1, borderColor: license.status === 'passed' ? C.green200 : C.slate200, borderRadius: 12, padding: 14 }}><T s={16} w="bold" c={C.navy}>{license.status === 'passed' ? 'License checks passed' : license.status === 'blocked' ? 'Registration blocked' : license.status === 'unavailable' ? 'Reader unavailable' : license.status === 'pending_review' ? 'License needs staff review' : 'Retake your photo'}</T><T s={13} c={C.slate600}>{license.message}</T>{license.reasons.map(r => <T s={12} c={C.slate600} key={r}>{r}</T>)}{details()}</View>}
       <T s={11} c={C.slate500}>JPG or PNG · up to 5 MB. Blurry or uncertain details need a new photo. Expired licenses and identity mismatches cannot proceed.</T>
       <Btn label="Review & create account" disabled={!canContinue} onPress={() => { setStep(3); setMessage(''); }} />
     </View>}

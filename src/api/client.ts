@@ -76,6 +76,7 @@ async function request<T>(path: string, opts: ApiOptions, read: (r: Response) =>
                 const data = await res.json().catch(() => ({}));
                 if (controller.signal.aborted)
                     throw aborted();
+                if (res.status === 413) throw new ApiError('The photos exceed the server upload limit. Crop or choose smaller photos, then submit again.', 413, {}, 'upload_too_large');
                 const code = typeof data?.code === 'string' ? data.code : 'http_error';
                 invalid(opts.token, res.status, code);
                 const fields = Object.values(data?.errors ?? {}).flatMap(value => Array.isArray(value) ? value.filter(v => typeof v === 'string') : []);

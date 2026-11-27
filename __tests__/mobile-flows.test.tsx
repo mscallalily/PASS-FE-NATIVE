@@ -133,12 +133,12 @@ afterEach(() => {
 });
 async function fillVehicle() {
     await fireEvent.press(await screen.findByText('Register a vehicle'));
-    await fireEvent.press(screen.getByLabelText('Upload Official Receipt (OR)'));
+
     await fireEvent.press(screen.getByLabelText('Upload Certificate of Registration (CR)'));
-    await screen.findByText('OR/CR Match Successful');
+    await screen.findByText('CR check ready');
 }
 describe('vehicle registration and correction', () => {
-    it('sends both autofilled documents once on two quick submit taps', async () => {
+    it('sends the autofilled CR once on two quick submit taps', async () => {
         await render(<VehicleRegistrationScreen />);
         await fillVehicle();
         let done!: (value: any) => void;
@@ -159,7 +159,7 @@ describe('vehicle registration and correction', () => {
             expect(requests).toHaveLength(1);
             expect(screen.getByRole('button', { name: 'Register vehicle' })).toBeDisabled();
             const body = requests[0][1].form;
-            expect(body.get('or_document').name).toBe('card.png');
+            expect(body.has('or_document')).toBe(false);
             expect(body.get('cr_document').name).toBe('card.png');
             expect(body.get('plate_number')).toBe('ABC1234');
         } finally {
@@ -170,17 +170,17 @@ describe('vehicle registration and correction', () => {
             });
         }
         expect(await screen.findByText('Approved by server check')).toBeTruthy();
-        expect(screen.queryByText('Register with your OR and CR')).toBeNull();
+        expect(screen.queryByText('Register with your CR')).toBeNull();
     // Cold native UI setup can exceed five seconds on a slower Windows machine.
     // This bounded test budget does not change any application request timeout.
     }, 15000);
     it('retains selected documents and details on server rejection', async () => {
         await render(<VehicleRegistrationScreen />);
         await fillVehicle();
-        (api as jest.Mock).mockRejectedValueOnce(new ApiError('OR does not match CR. No vehicle saved.', 422));
+        (api as jest.Mock).mockRejectedValueOnce(new ApiError('The plate does not match the CR. No vehicle saved.', 422));
         await fireEvent.press(screen.getByText('Register vehicle'));
-        expect(await screen.findByText('OR does not match CR. No vehicle saved.')).toBeTruthy();
-        expect(screen.getByLabelText('Remove Official Receipt (OR)')).toBeTruthy();
+        expect(await screen.findByText('The plate does not match the CR. No vehicle saved.')).toBeTruthy();
+        expect(screen.getByLabelText('Remove Certificate of Registration (CR)')).toBeTruthy();
         expect(screen.getByDisplayValue('ABC1234')).toBeTruthy();
     });
     it('sends corrections to the original vehicle’s resubmission endpoint', async () => {
@@ -194,11 +194,11 @@ describe('vehicle registration and correction', () => {
                 }]
         });
         await render(<VehicleRegistrationScreen />);
-        await fireEvent.press(await screen.findByText('Correct and resubmit OR/CR'));
-        await fireEvent.press(screen.getByLabelText('Upload Official Receipt (OR)'));
+        await fireEvent.press(await screen.findByText('Correct and resubmit CR'));
+
         await fireEvent.press(screen.getByLabelText('Upload Certificate of Registration (CR)'));
-        await screen.findByText('OR/CR Match Successful');
-        await fireEvent.press(screen.getByText('Submit corrected OR/CR'));
+        await screen.findByText('CR check ready');
+        await fireEvent.press(screen.getByText('Submit corrected CR'));
         await waitFor(() => expect(api).toHaveBeenCalledWith('/vehicles/9/resubmit', expect.objectContaining({
             method: 'POST', form: expect.anything()
         })));
@@ -251,7 +251,7 @@ describe('administrator and staff evidence actions', () => {
         mockAccount.user.role = 'admin';
         await render(<DataModuleScreen module="authorizations" back={() => {
         }}/>);
-        expect(await screen.findByText(/Vehicle decisions use the automatic OR\/CR check/)).toBeTruthy();
+        expect(await screen.findByText(/Vehicle decisions use the automatic CR check/)).toBeTruthy();
         expect(screen.queryByText('Approve vehicle authorization')).toBeNull();
         expect(screen.queryByText('Reject vehicle authorization')).toBeNull();
     });

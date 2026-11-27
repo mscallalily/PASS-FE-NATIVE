@@ -57,16 +57,16 @@ describe('ID autofill, email and read-only license registration', () => {
     await render(<RegistrationForm onBackToLogin={() => {}} />);
     await waitFor(() => expect(screen.getByText(/Departments could not be loaded/)).toBeTruthy());
   });
-  it('automatically checks a captured photo and submits only the server session and password', async () => {
+  it.each(['pending_review', 'retake', 'blocked'])('uses the backend license status %s without bypassing staff review', async (licenseStatus) => {
     const status = { email_verified: false, completed: false, expires_at: '2030-01-01T00:00:00Z', license_processing: false, license: null };
-    const license = { status: 'passed', message: 'License checks passed.', fields: { full_name: 'DELA CRUZ, MARIA ELENA SANTOS', birth_date: '2000-04-18', expiry_date: '2030-04-18', license_number: 'N01-23-456789' }, reasons: [] };
+    const license = { status: licenseStatus, message: 'License check completed.', fields: { full_name: 'DELA CRUZ, MARIA ELENA SANTOS', birth_date: '2000-04-18', expiry_date: '2030-04-18', license_number: 'N01-23-456789' }, reasons: [] };
     (global.fetch as jest.Mock).mockImplementation((url: string) => Promise.resolve(response(
       url.endsWith('/departments') ? { data: [{ department_id: 1, department_code: 'COE', department_name: 'Engineering' }] } :
       url.endsWith('/registration/institutional-id') ? { data: { status: 'passed', message: 'ID read.', fields: { first_name: 'MARIA ELENA', last_name: 'DELA CRUZ', middle_initial: 'S.', suffix: '', user_code: '2026-01234' }, profile_fields: {}, receipt: 'signed-receipt' } } :
       url.endsWith('/registration/sessions') ? { session_id: 'synthetic-session', owner_key: 'owner-secret', data: status, message: 'Code sent.' } :
       url.endsWith('/verify') ? { data: { ...status, email_verified: true }, message: 'Email verified.' } :
       url.endsWith('/license') ? { data: { ...status, email_verified: true, license } } :
-      { message: 'Account active.' },
+      { message: 'Registration submitted for staff review.', user: { accountStatus: 'pending' } },
     )));
     await render(<RegistrationForm onBackToLogin={() => {}} />);
     await fireEvent.changeText(screen.getByLabelText('Institutional email'),'maria@dyci.edu.ph');
@@ -87,12 +87,18 @@ describe('ID autofill, email and read-only license registration', () => {
     await fireEvent.press(screen.getByText('Take photo'));
     await waitFor(() => expect(screen.getByText('N01-23-456789')).toBeTruthy());
     expect(screen.queryByDisplayValue('N01-23-456789')).toBeNull();
+    if (licenseStatus !== 'pending_review') {
+      expect(screen.getByText('Review & create account')).toBeDisabled();
+      expect((global.fetch as jest.Mock).mock.calls.some(c => c[0].endsWith('/register'))).toBe(false);
+      return;
+    }
+    expect(screen.getByText('License needs staff review')).toBeTruthy();
     await fireEvent.press(screen.getByText('Review & create account'));
     await fireEvent.changeText(screen.getByLabelText('Choose password'),'safe-password');
     await fireEvent.changeText(screen.getByLabelText('Confirm password'),'safe-password');
     await fireEvent.press(screen.getByRole('checkbox'));
     await fireEvent.press(screen.getByText('Create my account'));
-    await waitFor(() => expect(screen.getByText('Your PASS account is ready')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Registration pending review')).toBeTruthy());
     const started=(global.fetch as jest.Mock).mock.calls.find(c => c[0].endsWith('/registration/sessions'));
     expect(started[1].body).toBeInstanceOf(FormData);
     expect(started[1].body.get('id_check_receipt')).toBe('signed-receipt');

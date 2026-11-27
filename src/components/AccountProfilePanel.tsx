@@ -8,6 +8,7 @@ import { Select } from './Select';
 
 interface Profile {
   full_name?: string;
+  first_name?: string; middle_name?: string | null; last_name?: string; suffix?: string | null;
   name?: string;
   email?: string;
   contact_number: string;
@@ -51,7 +52,7 @@ export default function AccountProfilePanel({ onPasswordChanged }: { onPasswordC
     if (!/^(09\d{9}|\+639\d{9})$/.test(profile.contact_number.replace(/[\s-]/g, ''))) {
       setError('Enter a valid Philippine contact number, such as 09171234567.'); return;
     }
-    if (guest && !/^\S+(\s+\S+)+$/.test(profile.full_name?.trim() ?? '')) {
+    if (guest && (!profile.first_name?.trim() || !profile.last_name?.trim())) {
       setError('Enter your first and last name.'); return;
     }
     if (!guest && profile.registration_category === 'shs' &&
@@ -62,7 +63,7 @@ export default function AccountProfilePanel({ onPasswordChanged }: { onPasswordC
     try {
       const path = guest ? '/guest/profile' : '/profile';
       const body = guest
-        ? { full_name: profile.full_name?.trim(), contact_number: profile.contact_number.replace(/[\s-]/g, ''), affiliation: profile.affiliation?.trim() ?? '' }
+        ? { first_name: profile.first_name?.trim(), middle_name: profile.middle_name?.trim() ?? '', last_name: profile.last_name?.trim(), contact_number: profile.contact_number.replace(/[\s-]/g, ''), affiliation: profile.affiliation?.trim() ?? '' }
         : { contact_number: profile.contact_number.replace(/[\s-]/g, ''),
           ...(profile.registration_category === 'shs' ? { year_level: profile.year_level, section: profile.section?.trim() } : {}) };
       const result = await api<{ message: string }>(path, { method: 'PATCH', token, json: body });
@@ -95,13 +96,17 @@ export default function AccountProfilePanel({ onPasswordChanged }: { onPasswordC
     {!!message && <Card bg={C.green50}><T s={12}>{message}</T></Card>}
     {!!error && <Card bg={C.red50}><T s={12} c={C.red700}>{error}</T></Card>}
     {!!profile && <>
+      <T s={13}>First name: {profile.first_name || '—'}</T>
+      <T s={13}>Middle name: {profile.middle_name || 'Not provided'}</T>
+      <T s={13}>Last name: {profile.last_name || '—'}</T>
+      {!guest && <T s={12} c={C.slate500}>Contact PASS staff to correct verified identity details.</T>}
       <T s={13}>Contact: {profile.contact_number || 'Not set'}</T>
       {guest && <T s={13}>Affiliation: {profile.affiliation || 'Not provided'}</T>}
       {profile.registration_category === 'shs' && <T s={13}>Grade: {profile.year_level || '—'} · Section: {profile.section || '—'}</T>}
       <Btn label={editing ? 'Cancel editing' : 'Edit contact and school details'} bg={C.blue50} color={C.royal} py={10}
         onPress={() => { setEditing(value => !value); setError(''); }} />
       {editing && <View style={{ gap: 12 }}>
-        {guest && <Field label="Full name" value={profile.full_name ?? ''} onChangeText={value => setProfile(previous => previous && ({ ...previous, full_name: value }))} />}
+        {guest && (['first_name', 'middle_name', 'last_name'] as const).map((key, i) => <Field key={key} label={['First name', 'Middle name (optional)', 'Last name'][i]} maxLength={100} value={profile[key] ?? ''} onChangeText={value => setProfile(previous => previous && ({ ...previous, [key]: value }))} />)}
         <Field label="Contact number" keyboardType="phone-pad" value={profile.contact_number ?? ''}
           onChangeText={value => setProfile(previous => previous && ({ ...previous, contact_number: value }))} />
         {guest && <Field label="Affiliation (optional)" value={profile.affiliation ?? ''}

@@ -3,7 +3,7 @@ import { toUploadFile } from '../api/upload';
 import { campusToday } from './rfid';
 import { photoProblem } from './vehicleRegistration';
 export const EMPTY_VISITOR = {
-    visitor_id: '', first_name: '', last_name: '', contact_number: '', plate_number: '', vehicle_type_id: '', purpose: '', visiting: '', valid_from: '', valid_until: '', driver_name: '', driver_license_number: '', driver_license_expiry: '', passenger_count: '0'
+    visitor_id: '', first_name: '', middle_name: '', last_name: '', contact_number: '', plate_number: '', vehicle_type_id: '', purpose: '', visiting: '', valid_from: '', valid_until: '', driver_name: '', driver_license_number: '', driver_license_expiry: '', passenger_count: '0'
 };
 export type VisitorDraft = typeof EMPTY_VISITOR;
 function localStamp(value: string): number {
