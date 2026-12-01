@@ -43,14 +43,17 @@ beforeEach(() => {
 });
 afterEach(async () => { await cleanup();jest.restoreAllMocks(); });
 
-test('unknown mapped slots are amber and explain sensor uncertainty without exposing staff actions', async () => {
+test('end users see unavailable spaces without sensor diagnostics or staff actions', async () => {
   await render(<ParkingMapScreen/>);
   expect(slotColors(fixture().slots[0]).fill).toBe('#F59E0B');
-  expect(screen.getByText('Sensor unavailable')).toBeTruthy();
-  expect(screen.getByText('1 occupied · 0 maintenance · 1 sensor unavailable')).toBeTruthy();
+  expect(screen.getByText('Unavailable')).toBeTruthy();
+  expect(screen.getByText('1 occupied · 0 maintenance')).toBeTruthy();
   await fireEvent.press(screen.getByLabelText('Select M-01'));
-  expect(screen.getByText('SENSOR UNAVAILABLE')).toBeTruthy();
-  expect(screen.getByText(/offline or uncertain/)).toBeTruthy();
+  expect(screen.getByText('UNAVAILABLE')).toBeTruthy();
+  expect(screen.getByText('This parking space is currently unavailable.')).toBeTruthy();
+  expect(screen.queryByText(/offline or uncertain/)).toBeNull();
+  expect(screen.queryByText('Slot sensor')).toBeNull();
+  expect(screen.queryByText('Sensor last seen')).toBeNull();
   expect(screen.queryByText('Confirm vehicle in assigned slot')).toBeNull();
 });
 
@@ -82,14 +85,38 @@ test('expired/error availability does not keep a selectable green map or old cou
   expect(screen.getByText(/API offline/)).toBeTruthy();
 });
 
-test('Home uses snapshot sensor counts and hides retained green availability after a failure', async () => {
-  const user={id:'1',name:'Fixture User',email:'fixture@example.test',role:'student' as const};
+test.each(['student', 'faculty', 'employee'])('Home keeps verified availability and hides diagnostics for %s', async role => {
+  mockRole = role;
+  const user={id:'1',name:'Fixture User',email:'fixture@example.test',role:role as 'student' | 'faculty' | 'employee'};
   const view=await render(<HomeScreen user={user} onNavigate={()=>{}}/>);
-  expect(screen.getByText('0 slots')).toBeTruthy();expect(screen.getByText(/1 mapped sensor slots are offline or uncertain/)).toBeTruthy();
-  expect(screen.getByText(/1 occupancy detections have no recorded slot assignment/)).toBeTruthy();
+  expect(screen.getByText('0 slots')).toBeTruthy();
+  expect(screen.queryByText(/mapped sensor slots/)).toBeNull();
+  expect(screen.queryByText(/occupancy detections have no recorded slot assignment/)).toBeNull();
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(fixture(),false,'API offline'));
   await view.rerender(<HomeScreen user={user} onNavigate={()=>{}}/>);
   expect(screen.queryByText('0 slots')).toBeNull();expect(screen.queryByText('Motorcycles')).toBeNull();expect(screen.getByText('Unavailable')).toBeTruthy();
+});
+
+test('authorized Security retains sensor diagnostics and its slot details', async () => {
+  mockRole = 'security';
+  const data = fixture(); data.hasStaffDetails = true;
+  (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
+  await render(<ParkingMapScreen/>);
+  expect(screen.getByText('1 occupied · 0 maintenance · 1 sensor unavailable')).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText('Select M-01'));
+  expect(screen.getByText('SENSOR UNAVAILABLE')).toBeTruthy();
+  expect(screen.getByText('Slot sensor')).toBeTruthy();
+  expect(screen.getByText('Sensor last seen')).toBeTruthy();
+});
+
+test('a staff-details flag cannot expose sensor diagnostics to a regular user', async () => {
+  const data = fixture(); data.hasStaffDetails = true;
+  (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
+  await render(<ParkingMapScreen/>);
+  expect(screen.queryByText('Sensor unavailable')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Select M-01'));
+  expect(screen.queryByText('Slot sensor')).toBeNull();
+  expect(screen.queryByText(/offline or uncertain/)).toBeNull();
 });
 
 test('two pending confirmation dialogs cannot submit a gate action twice', async () => {

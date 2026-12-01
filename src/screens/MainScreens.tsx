@@ -12,6 +12,7 @@ import { MobileUser, useAuth } from '../context/AuthContext';
 import { LICENSE_STATUS_LABEL, useLicense } from '../context/LicenseContext';
 
 import { C, withAlpha } from '../theme';
+import { isStaff } from '../permissions';
 import { MobileScreen, NavyHeader } from './shared';
 export { default as ParkingScreen } from './ParkingMapScreen';
 
@@ -255,8 +256,8 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
               </View>
             ))}
             {!parkingFresh && !parkingError && !parkingLoading && <T s={12} c={C.amber800}>Parking availability is waiting for a fresh server response.</T>}
-            {parkingFresh && !!sensorUnavailable && <T s={12} c={C.amber800}>{sensorUnavailable} mapped sensor slots are offline or uncertain.</T>}
-            {parkingFresh && !!unverifiedOccupied && <T s={12} c={C.amber800}>{unverifiedOccupied} occupancy detections have no recorded slot assignment. Sensor readings do not verify vehicle identity.</T>}
+            {isStaff(user.role) && parkingFresh && !!sensorUnavailable && <T s={12} c={C.amber800}>{sensorUnavailable} mapped sensor slots are offline or uncertain.</T>}
+            {isStaff(user.role) && parkingFresh && !!unverifiedOccupied && <T s={12} c={C.amber800}>{unverifiedOccupied} occupancy detections have no recorded slot assignment. Sensor readings do not verify vehicle identity.</T>}
           </View>
         </Card>
 
@@ -282,6 +283,7 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
 }
 
 function ParkingAvailabilitySummaryScreen() {
+  const { user } = useAuth();
   const { zones, loading, error, fresh, totalCapacity, totalAvailable, totalOccupied, sensorUnavailable, unverifiedOccupied, updatedAt, refresh } = useLiveParking();
   const capacity = totalCapacity;
   const free = totalAvailable;
@@ -341,7 +343,7 @@ function ParkingAvailabilitySummaryScreen() {
               </View>
               <ZoneBar free={zone.available} capacity={zone.capacity} height={9} />
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <T s={11} c={C.slate500} style={{ flex: 1, marginRight: 8 }}>{zone.occupied} occupied · {zone.maintenance} maintenance · {zone.sensor_unavailable} sensor unavailable</T><T s={11} w="semibold" c={freeColor(zone.available)}>{percent}% available</T>
+                <T s={11} c={C.slate500} style={{ flex: 1, marginRight: 8 }}>{zone.occupied} occupied · {zone.maintenance} maintenance{isStaff(user?.role ?? null) ? ` · ${zone.sensor_unavailable} sensor unavailable` : ''}</T><T s={11} w="semibold" c={freeColor(zone.available)}>{percent}% available</T>
               </View>
             </Card>;
           })}

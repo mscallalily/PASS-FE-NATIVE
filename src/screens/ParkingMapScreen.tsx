@@ -15,6 +15,7 @@ import ParkingWeb3DNative from '../components/ParkingWeb3DNative';
 import { useParkingSnapshot } from '../hooks/useParkingSnapshot';
 import { useGateNotice } from '../hooks/useGateNotice';
 import GateNoticePanel from '../components/GateNoticePanel';
+import { isStaff } from '../permissions';
 
 type ViewRect = [number, number, number, number];
 type DisplayMode = 'plan' | '3d';
@@ -152,6 +153,7 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
     setMessage(''); setGateResult(''); setGateValue(''); setShowGate(false); setBusy(false);
   }, [account]);
   const selected = data?.slots.find(s => s.slot_id === selectedId) ?? null;
+  const showDiagnostics = isStaff(user?.role ?? null) && !!data?.hasStaffDetails;
   const canMutate = fresh && !!data?.hasStaffDetails && canOperateSlots(user?.role ?? null);
   useEffect(() => {
     setReason('');setObserved('');setOtherTxn('');setTransactions([]);
@@ -225,7 +227,7 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
             <T s={11} c={C.slate500}>Numbered bay positions supplied by the server’s measured proposal (M-01–M-84, C-01–C-45).</T>
           </View>
           <View style={{flexDirection:'row',flexWrap:'wrap',gap:11}}>
-            {([{color:'#22C55E',label:'Available'},{color:'#EF4444',label:'Occupied'},{color:'#9CA3AF',label:'Maintenance / disabled'},{color:'#F59E0B',label:'Sensor unavailable'}] as const).map(e=><View key={e.label} style={{flexDirection:'row',gap:5,alignItems:'center'}}><View style={{width:12,height:12,borderRadius:3,backgroundColor:e.color}}/><T s={11} c={C.slate600}>{e.label}</T></View>)}
+            {([{color:'#22C55E',label:'Available'},{color:'#EF4444',label:'Occupied'},{color:'#9CA3AF',label:'Maintenance / disabled'},{color:'#F59E0B',label:showDiagnostics?'Sensor unavailable':'Unavailable'}] as const).map(e=><View key={e.label} style={{flexDirection:'row',gap:5,alignItems:'center'}}><View style={{width:12,height:12,borderRadius:3,backgroundColor:e.color}}/><T s={11} c={C.slate600}>{e.label}</T></View>)}
           </View>
           {mode==='3d'
             ? <ParkingWeb3DNative data={data} area={area} selectedId={selectedId} onSelect={s=>setSelectedId(s.slot_id)}
@@ -238,18 +240,18 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
         <View style={{flexDirection:'row',gap:7,flexWrap:'wrap'}}>
           {groups.filter(g=>area==='ALL'||g.area_code===area).map(g=><Card key={g.parking_area_id} style={{flex:1,minWidth:143,gap:5,padding:12}}>
             <T s={12} w="semibold">{g.area_name}</T><T s={20} w="bold" c={C.navy}>{g.available} <T s={12} c={C.slate500}>/ {g.capacity} free</T></T>
-            <T s={11} c={C.slate500}>{g.occupied} occupied · {g.maintenance ?? 0} maintenance · {g.sensor_unavailable ?? 0} sensor unavailable</T>
-            {!!g.unverified_occupied && <T s={11} c={C.amber800}>{g.unverified_occupied} sensor detection(s) without a recorded slot assignment</T>}
+            <T s={11} c={C.slate500}>{g.occupied} occupied · {g.maintenance ?? 0} maintenance{showDiagnostics ? ` · ${g.sensor_unavailable ?? 0} sensor unavailable` : ''}</T>
+            {showDiagnostics && !!g.unverified_occupied && <T s={11} c={C.amber800}>{g.unverified_occupied} sensor detection(s) without a recorded slot assignment</T>}
           </Card>)}
         </View>
         {selected && <Card style={{gap:10}}>
           <T s={18} w="head" c={C.navy}>Slot {selected.slot_code}</T>
-          <View style={{borderRadius:9,backgroundColor:slotColors(selected).fill,padding:12,alignItems:'center'}}><T s={17} w="bold" c={slotColors(selected).label}>{selected.status==='unknown'?'SENSOR UNAVAILABLE':selected.status.toUpperCase()}</T>
+          <View style={{borderRadius:9,backgroundColor:slotColors(selected).fill,padding:12,alignItems:'center'}}><T s={17} w="bold" c={slotColors(selected).label}>{selected.status==='unknown'?(showDiagnostics?'SENSOR UNAVAILABLE':'UNAVAILABLE'):selected.status.toUpperCase()}</T>
             {selected.status==='occupied' && selected.occupant?.confirmed===false && <T s={12} c={C.white}>Assigned position not confirmed</T>}
           </View>
-          {selected.status==='occupied' && !hasRecordedHold(selected) && <T s={12} c={C.amber800}>Sensor detected an object. Its vehicle identity is unverified; no parking entry is created by this reading.</T>}
-          {selected.status==='unknown' && <T s={12} c={C.amber800}>This mapped sensor is offline or uncertain. The slot is unavailable for a new assignment.</T>}
-          {selected.sensor && <>
+          {showDiagnostics && selected.status==='occupied' && !hasRecordedHold(selected) && <T s={12} c={C.amber800}>Sensor detected an object. Its vehicle identity is unverified; no parking entry is created by this reading.</T>}
+          {selected.status==='unknown' && <T s={12} c={C.amber800}>{showDiagnostics ? 'This mapped sensor is offline or uncertain. The slot is unavailable for a new assignment.' : 'This parking space is currently unavailable.'}</T>}
+          {showDiagnostics && selected.sensor && <>
             <Detail label="Slot sensor" value={`${selected.sensor.state} · ${selected.sensor.online?'online':'offline'}`}/>
             <Detail label="Sensor last seen" value={readDate(selected.sensor.last_seen_at)}/>
           </>}
