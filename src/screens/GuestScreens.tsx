@@ -1,3 +1,5 @@
+import DateTimeField from '../components/DateTimeField';
+import { formatCampusDateTime } from '../services/datetime';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
@@ -32,7 +34,7 @@ export function GuestHomeScreen({ user, onNavigate }: { user: MobileUser; onNavi
   const [latest, setLatest] = useState<GuestRequest[]>([]);
   const [visits, setVisits] = useState<GuestVisit[]>([]);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!!token);
   const load = useCallback(async () => {
     if (!token) return;
     setLoading(true); setError('');
@@ -57,14 +59,14 @@ export function GuestHomeScreen({ user, onNavigate }: { user: MobileUser; onNavi
     {loading && <ActivityIndicator color={C.royal} />}
     {!!error && <Card bg={C.red50}><T s={13} c={C.red700}>{error}</T></Card>}
     {!!token && <><View style={{ flexDirection: 'row', gap: 9 }}>
-      {[['Vehicles', counts.vehicles], ['Pending', counts.requests], ['Passes', counts.passes]].map(([label, value]) => <View key={label} style={{ flex: 1 }}><Card><T s={20} w="bold" c={C.navy}>{value}</T><T s={11} c={C.slate500}>{label}</T></Card></View>)}
-    </View><Card><T s={14}>Recorded visits: {counts.visits}</T></Card>
+      {[['Vehicles', counts.vehicles], ['Pending', counts.requests], ['Passes', counts.passes]].map(([label, value]) => <View key={label} style={{ flex: 1 }}><Card><T s={20} w="bold" c={C.navy}>{loading || error ? '—' : value}</T><T s={11} c={C.slate500}>{label}</T></Card></View>)}
+    </View><Card><T s={14}>Recorded visits: {loading || error ? '—' : counts.visits}</T></Card>
       {latest.slice(0, 3).map(request => <Card key={request.request_id}><T s={14} w="bold">Request #{request.request_id} · {request.display_status ?? request.request_status}</T><T s={12}>{request.plate_number ?? 'No plate'} · {request.purpose ?? 'Campus visit'}</T><T s={12}>{request.review_remarks ?? ''}</T></Card>)}
       {visits.length > 0 && <Card style={{ gap: 8 }}><T s={15} w="bold" c={C.navy}>Recent parking visits</T>
         {visits.slice(0, 5).map(visit => <View key={visit.transaction_id} style={{ borderTopWidth: 1, borderTopColor: C.slate100, paddingTop: 8 }}>
           <T s={13} w="semibold">{visit.plate_number ?? 'Vehicle'} · {visit.status ?? 'Recorded'}</T>
-          <T s={12}>{visit.entry_datetime ?? '—'} · {visit.area_name ?? visit.slot_code ?? 'Campus parking'}</T>
-          {!!visit.exit_datetime && <T s={12}>Exit: {visit.exit_datetime} · {visit.duration_minutes ?? '—'} minutes</T>}
+          <T s={12}>{formatCampusDateTime(visit.entry_datetime)} · {visit.area_name ?? visit.slot_code ?? 'Campus parking'}</T>
+          {!!visit.exit_datetime && <T s={12}>Exit: {formatCampusDateTime(visit.exit_datetime)} · {visit.duration_minutes ?? '—'} minutes</T>}
         </View>)}
       </Card>}
     </>}
@@ -86,7 +88,7 @@ export function GuestRequestPortal() {
   const [vehiclePhoto, setVehiclePhoto] = useState<PickedFile | null>(null);
   const [creatingVehicle, setCreatingVehicle] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!!token);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -178,7 +180,7 @@ export function GuestRequestPortal() {
     {!!notice && <Card bg={C.green50}><T s={13}>{notice}</T></Card>}
     <Card style={{ gap: 8 }}><T s={16} w="bold" c={C.navy}>My vehicles</T>
       {vehicles.map(vehicle => <T s={13} key={vehicle.vehicle_id}>{vehicle.plate_number} · {vehicle.type_name} · {vehicle.area_name ?? 'Assigned area pending'}</T>)}
-      {!vehicles.length && <T s={13}>No vehicles registered yet.</T>}
+      {!loading && !error && !vehicles.length && <T s={13}>No vehicles registered yet.</T>}
       <Btn label={creatingVehicle ? 'Hide vehicle form' : 'Register a vehicle'} bg={C.navy} py={10} onPress={() => setCreatingVehicle(value => !value)} />
       {creatingVehicle && <View style={{ gap: 12 }}>
         <Field label="Plate Number" autoCapitalize="characters" value={vehicleForm.plate_number} onChangeText={value => setVehicleForm(previous => ({ ...previous, plate_number: value }))} />
@@ -200,13 +202,14 @@ export function GuestRequestPortal() {
     {vehicles.length > 0 && <Card style={{ gap: 13 }}>
       <T s={16} w="bold" c={C.navy}>New visit request</T>
       <Select label="Registered vehicle" value={form.vehicle_id} options={vehicles.map(vehicle => ({ value: String(vehicle.vehicle_id), label: `${vehicle.plate_number} · ${vehicle.type_name}` }))} onChange={value => setForm(previous => ({ ...previous, vehicle_id: value }))} />
-      {([['visit_date', 'Visit date (YYYY-MM-DD)'], ['arrival_time', 'Arrival time (HH:MM)'], ['departure_time', 'Departure time (HH:MM)'], ['visiting', 'Person / office to visit'], ['purpose', 'Purpose of visit']] as const).map(([key, label]) =>
-        <Field key={key} label={label} placeholder={key === 'visit_date' ? dateInManila(1) : key.endsWith('time') ? '09:00' : ''} value={form[key]} onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))} />)}
+      <DateTimeField label="Visit date" value={form.visit_date} minimumDate={dateInManila(1)} onChange={value => setForm(previous => ({ ...previous, visit_date: value }))} />
+      {(['arrival_time', 'departure_time'] as const).map(key => <DateTimeField key={key} label={key === 'arrival_time' ? 'Arrival time' : 'Departure time'} mode="time" value={form[key]} onChange={value => setForm(previous => ({ ...previous, [key]: value }))} />)}
+      {([['visiting', 'Person / office to visit'], ['purpose', 'Purpose of visit']] as const).map(([key, label]) => <Field key={key} label={label} value={form[key]} onChangeText={value => setForm(previous => ({ ...previous, [key]: value }))} />)}
       <T s={14} w="semibold">Actual driver</T>
       <Select label="Are you driving?" value={form.driver_is_requester} options={[{ value: 'true', label: 'Yes, I am the driver' }, { value: 'false', label: 'No, someone else is driving' }]} onChange={value => setForm(previous => ({ ...previous, driver_is_requester: value }))} />
       {form.driver_is_requester === 'false' && <Field label="Driver’s full name" value={form.driver_name} onChangeText={value => setForm(previous => ({ ...previous, driver_name: value }))} />}
       <Field label="Driver’s license number" value={form.driver_license_number} onChangeText={value => setForm(previous => ({ ...previous, driver_license_number: value }))} />
-      <Field label="License expiry (YYYY-MM-DD)" value={form.driver_license_expiry} onChangeText={value => setForm(previous => ({ ...previous, driver_license_expiry: value }))} />
+      <DateTimeField label="License expiry" value={form.driver_license_expiry} minimumDate={form.visit_date || dateInManila(1)} onChange={value => setForm(previous => ({ ...previous, driver_license_expiry: value }))} />
       <Field label="Passengers excluding driver (0–99)" keyboardType="number-pad" value={form.passenger_count} onChangeText={value => setForm(previous => ({ ...previous, passenger_count: value }))} />
       <FileUpload label="Actual driver’s license photo (JPG/PNG)" file={licensePhoto} onChange={setLicensePhoto} onError={setError} />
       <FileUpload label="Vehicle photo showing plate (JPG/PNG)" file={vehiclePhoto} onChange={setVehiclePhoto} onError={setError} />
@@ -221,7 +224,7 @@ export function GuestPassPortal({ user }: { user: MobileUser }) {
   const { token } = useAuth();
   const [passes, setPasses] = useState<GuestPass[]>([]);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!!token);
   const load = useCallback(async () => {
     if (!token) return;
     setLoading(true); setError('');
@@ -235,7 +238,7 @@ export function GuestPassPortal({ user }: { user: MobileUser }) {
     {!token && <Card><T s={15} w="bold">Visitor QR passes</T><T s={13}>Browsing as a guest does not issue a pass. Sign in with your verified guest account and wait for PASS staff approval.</T></Card>}
     {loading && <ActivityIndicator color={C.royal} />}
     {!!error && <Card bg={C.red50}><T s={13} c={C.red700}>{error}</T></Card>}
-    {!!token && passes.length === 0 && <T s={13}>No visitor QR passes have been issued yet. Your request must be approved first.</T>}
+    {!!token && !loading && !error && passes.length === 0 && <T s={13}>No visitor QR passes have been issued yet. Your request must be approved first.</T>}
     {passes.map(pass => {
       const usable = ['active', 'scheduled'].includes(pass.status);
       return <Card key={pass.qr_pass_id} style={{ alignItems: 'center', gap: 10 }}>
@@ -243,10 +246,10 @@ export function GuestPassPortal({ user }: { user: MobileUser }) {
         <T s={13} c={usable ? C.green600 : C.red600}>Status: {pass.status === 'scheduled' ? 'Scheduled — not valid yet' : pass.status}</T>
         {usable && !!pass.pass_code && <View style={{ padding: 12, backgroundColor: C.white }}><QRCode value={pass.pass_code} size={210} /></View>}
         <T s={12}>Guest: {user.name}</T>
-        <T s={12}>Valid: {pass.valid_from ?? '—'} to {pass.valid_until ?? '—'}</T>
+        <T s={12}>Valid: {formatCampusDateTime(pass.valid_from)} to {formatCampusDateTime(pass.valid_until)}</T>
         <T s={12}>Uses: {pass.use_count ?? 0} / {pass.max_uses ?? '—'}</T>
         {usable && <T s={11} c={C.slate500} style={{ textAlign: 'center' }}>Present this server-issued QR at the entrance/exit within your approved visit window.</T>}
-        {!usable && <T s={12} c={C.red600}>{pass.revoke_reason || 'This pass cannot be used for entry.'}</T>}
+        {!usable && <T s={12} c={C.red600}>{pass.revoke_reason || 'This pass cannot be used for entry.'} If your vehicle is still inside, ask parking staff to verify and record its exit.</T>}
       </Card>;
     })}
     {!!token && <Btn label="Refresh passes" bg={C.navy} onPress={() => void load()} />}

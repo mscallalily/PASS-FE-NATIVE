@@ -15,6 +15,8 @@ export type LicenseRecord = {
     verification_reason: string | null;
     verification_source?: 'automatic' | 'staff' | null;
     verified_at?: string | null;
+    can_resubmit?: boolean;
+    can_recheck?: boolean;
 };
 export const LICENSE_STATUS_LABEL: Record<LicenseStatus, string> = {
     not_submitted: 'Not submitted', pending: 'Pending review', verified: 'Verified', rejected: 'Needs correction',

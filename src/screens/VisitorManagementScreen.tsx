@@ -1,3 +1,5 @@
+import DateTimeField from '../components/DateTimeField';
+import { campusDateKey } from '../services/datetime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
@@ -262,19 +264,14 @@ export default function VisitorManagementScreen({ back }: {
         })}{field('visiting', 'Person or office visited', {
             maxLength: 90
         })}
-      {field('valid_from', 'Arrival (Philippine time)', {
-            placeholder: 'YYYY-MM-DDTHH:MM', autoCapitalize: 'none', maxLength: 16
-        })}{field('valid_until', 'Departure (Philippine time)', {
-            placeholder: 'YYYY-MM-DDTHH:MM', autoCapitalize: 'none', maxLength: 16
-        })}
+      <DateTimeField label="Arrival" mode="datetime" value={draft.valid_from} onChange={value => edit('valid_from', value)} disabled={busy} minimumDate={campusDateKey(new Date(Date.now() + 86400000))} />
+      <DateTimeField label="Departure" mode="datetime" value={draft.valid_until} onChange={value => edit('valid_until', value)} disabled={busy} minimumDate={draft.valid_from.split('T')[0] || campusDateKey(new Date(Date.now() + 86400000))} />
       <T s={12} c={C.slate600}>Choose tomorrow or later. The visit can cover up to {options.max_visit_days} days.</T>
       {field('driver_name', 'Actual driver’s full name', {
             maxLength: 200
         })}{field('driver_license_number', 'Driver’s license number', {
             autoCapitalize: 'characters', maxLength: 30
-        })}{field('driver_license_expiry', 'License expiry', {
-            placeholder: 'YYYY-MM-DD', maxLength: 10
-        })}{field('passenger_count', 'Passengers excluding driver', {
+        })}<DateTimeField label="License expiry" value={draft.driver_license_expiry} onChange={value => edit('driver_license_expiry', value)} disabled={busy} minimumDate={draft.valid_from.split('T')[0] || campusDateKey()} />{field('passenger_count', 'Passengers excluding driver', {
             keyboardType: 'number-pad', maxLength: 2
         })}
       <FileUpload label="Actual driver’s license photo" file={license} onChange={setLicense} onError={setError} imagesOnly disabled={busy}/><FileUpload label="Vehicle and visible plate photo" file={photo} onChange={setPhoto} onError={setError} imagesOnly disabled={busy}/>
