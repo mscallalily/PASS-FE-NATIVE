@@ -251,7 +251,7 @@ describe('administrator and staff evidence actions', () => {
         mockAccount.user.role = 'admin';
         await render(<DataModuleScreen module="authorizations" back={() => {
         }}/>);
-        expect(await screen.findByText(/Vehicle decisions use the automatic CR check/)).toBeTruthy();
+        expect(await screen.findByText(/Vehicle details and original documents require Admin review/)).toBeTruthy();
         expect(screen.queryByText('Approve vehicle authorization')).toBeNull();
         expect(screen.queryByText('Reject vehicle authorization')).toBeNull();
     });
