@@ -1,3 +1,4 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, AppState, Modal, Pressable, ScrollView, TextInput, View,
@@ -116,36 +117,38 @@ export function NotificationScreen({
   const [marking, setMarking] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const alive = useRef(true);
+  const alive = useRef(true), requestRef = useRef<AbortController | null>(null);
+  const scope = token + '|' + (user?.id ?? ''), latestScope = useRef(scope); latestScope.current = scope;
   const fade = useRef(new Animated.Value(0)).current;
 
   const load = useCallback(async (pull = false) => {
-    if (!token) { setLoading(false); setRefreshing(false); return; }
+    requestRef.current?.abort();
+    if (!token) { setRows([]); setUnreadCount(0); setLoading(false); setRefreshing(false); return; }
+    const request = new AbortController(); requestRef.current = request;
     if (pull) setRefreshing(true);
     else setLoading(true);
     setError('');
     try {
-      const response = await notificationApi.list(token);
-      if (!alive.current) return;
+      const response = await notificationApi.list(token, request.signal);
+      if (!alive.current || request.signal.aborted || latestScope.current !== scope) return;
+      if (!Array.isArray(response.data) || !Number.isFinite(response.unread_count)) throw new Error('PASS returned an incomplete inbox. Pull down to try again.');
       setRows(response.data ?? []);
       setUnreadCount(response.unread_count ?? 0);
       onUnreadChange?.(response.unread_count ?? 0);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Unable to load notifications.');
+      if (alive.current && !request.signal.aborted && latestScope.current === scope) setError(e instanceof Error ? e.message : 'Unable to load notifications.');
     } finally {
-      if (alive.current) { setLoading(false); setRefreshing(false); }
+      if (alive.current && !request.signal.aborted && latestScope.current === scope) { setLoading(false); setRefreshing(false); }
     }
-  }, [token, onUnreadChange]);
+  }, [token, onUnreadChange, scope]);
 
   useEffect(() => {
     alive.current = true;
     void load();
     Animated.timing(fade, { toValue: 1, duration: 350, useNativeDriver: true }).start();
-    const subscription = AppState.addEventListener('change', state => {
-      if (state === 'active') void load(true);
-    });
-    return () => { alive.current = false; subscription.remove(); };
+    return () => { alive.current = false; requestRef.current?.abort(); };
   }, [load, fade]);
+  useForegroundRefresh(() => load(true), { enabled: !!token && !marking && busyId == null });
 
   const markOne = async (item: PassNotification) => {
     if (!token || item.is_read || busyId != null || marking) return;
@@ -153,18 +156,18 @@ export function NotificationScreen({
     setError('');
     try {
       await notificationApi.read(token, item.notification_id);
-      if (!alive.current) return;
+      if (!alive.current || latestScope.current !== scope) return;
       setRows(previous => previous.map(n => n.notification_id === item.notification_id ? { ...n, is_read: true } : n));
       setSelected(previous => previous?.notification_id === item.notification_id ? { ...previous, is_read: true } : previous);
       // Another device may have read or received notifications since this list loaded.
       const count = await notificationApi.count(token).then(r => r.unread_count).catch(() => Math.max(0, unreadCount - 1));
-      if (!alive.current) return;
+      if (!alive.current || latestScope.current !== scope) return;
       setUnreadCount(count);
       onUnreadChange?.(count);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Could not mark notification as read.');
+      if (alive.current && latestScope.current === scope) setError(e instanceof Error ? e.message : 'Could not mark notification as read.');
     } finally {
-      if (alive.current) setBusyId(null);
+      if (alive.current && latestScope.current === scope) setBusyId(null);
     }
   };
 
@@ -174,17 +177,17 @@ export function NotificationScreen({
     setError('');
     try {
       await notificationApi.readAll(token);
-      if (!alive.current) return;
+      if (!alive.current || latestScope.current !== scope) return;
       setRows(previous => previous.map(n => ({ ...n, is_read: true })));
       setSelected(previous => previous ? { ...previous, is_read: true } : null);
       const count = await notificationApi.count(token).then(r => r.unread_count).catch(() => 0);
-      if (!alive.current) return;
+      if (!alive.current || latestScope.current !== scope) return;
       setUnreadCount(count);
       onUnreadChange?.(count);
     } catch (e) {
-      if (alive.current) setError(e instanceof Error ? e.message : 'Could not mark notifications as read.');
+      if (alive.current && latestScope.current === scope) setError(e instanceof Error ? e.message : 'Could not mark notifications as read.');
     } finally {
-      if (alive.current) setMarking(false);
+      if (alive.current && latestScope.current === scope) setMarking(false);
     }
   };
 

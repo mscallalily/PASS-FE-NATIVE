@@ -1,4 +1,7 @@
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000').replace(/\/+$/, '');
+export function normalizeApiUrl(value?: string): string {
+  return (value?.trim() || 'http://10.0.2.2:8000').replace(/\/+$/, '').replace(/\/api$/i, '');
+}
+export const API_URL = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL);
 
 // Same brand constants as frontend/src/config/branding.ts
 const REMOTE = 'https://dyci.edu.ph';

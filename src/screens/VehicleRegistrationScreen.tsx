@@ -1,3 +1,4 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { CheckCircle, RefreshCw } from 'lucide-react-native';
@@ -96,15 +97,7 @@ export default function VehicleRegistrationScreen() {
         return () => loadRequest.current?.abort();
     }, [load]);
     const processing = vehicles.some(v => v.documentCheck?.status === 'processing');
-    useEffect(() => {
-        if (!processing)
-            return;
-        const timer = setInterval(() => {
-            if (!lock.current)
-                void load();
-        }, 5000);
-        return () => clearInterval(timer);
-    }, [processing, load]);
+    useForegroundRefresh(async () => { if (!lock.current && !loading) await load(); }, { enabled: !!token && !showForm, intervalMs: processing ? 5000 : 15000 });
     const reset = () => {
         setOrFile(null); setCrFile(null);
         setCr(null);
@@ -197,7 +190,7 @@ export default function VehicleRegistrationScreen() {
             await load();
         }
     });
-    return <Frame topInset={false} bottomPad={96}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>CR registration, status and entry selection</T></NavyHeader>
+    return <Frame topInset={false} bottomPad={96} refreshing={loading} onRefresh={() => void load()}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>CR registration, status and entry selection</T></NavyHeader>
   <View style={{
         padding: 20, gap: 14
     }}>
@@ -250,7 +243,7 @@ export default function VehicleRegistrationScreen() {
     {showForm && <Card style={{
             gap: 14
         }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your CR'}</T><T s={12} c={C.slate600}>Upload a clear photo of your CR and check the vehicle details. Correct the suggested fields. Admin reviews the original documents before approving.</T>
-      <FileUpload label="Official Receipt (OR) — optional" file={orFile} onChange={setOrFile} disabled={busy} onError={setError}/>
+      <FileUpload label="Official Receipt (OR) — optional" file={orFile} onChange={setOrFile} imagesOnly disabled={busy} onError={setError}/>
       <VehicleDocumentReview kind="CR" file={crFile} disabled={busy} onChange={choose} onReading={setCr} onError={setError}/>
       <Card bg={review.tone === 'success' ? C.green50 : C.blue50}><T s={14} w="semibold">{review.title}</T><T s={12}>{review.message}</T>{review.basis.map((basis, i) => <T key={i} s={11} c={C.slate600}>{basis}</T>)}</Card>
       <View pointerEvents={busy ? 'none' : 'auto'} style={{

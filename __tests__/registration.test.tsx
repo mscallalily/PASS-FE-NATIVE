@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import EmailCodeVerification from '../src/components/EmailCodeVerification';
 import RegistrationForm, { REGISTRATION_STEPS } from '../src/components/RegistrationForm';
 import { api, ApiError } from '../src/api/client';
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24, bottom: 24, left: 0, right: 0 }) }));
 
 jest.mock('expo-image-picker', () => ({
   requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true })),

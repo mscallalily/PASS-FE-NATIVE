@@ -1,8 +1,10 @@
+import { formatCampusDateTime } from '../services/datetime';
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { useParkingSnapshot } from '../hooks/useParkingSnapshot';
 import { getParkingHistory, type ParkingHistoryItem } from '../services/history';
 import { getAccessRecords, type AccessEvent } from '../services/accessRecords';
 import { api } from '../api/client';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { Activity, Bell, Car, ChevronRight, ClipboardList, Clock, IdCard, Info, MapPin, ParkingSquare, QrCode, RefreshCw, User } from 'lucide-react-native';
 import { Card, Frame, T, txt } from '../components/ui';
@@ -82,13 +84,24 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
   const [recentSource, setRecent] = useState<{ account: string; rows: ParkingHistoryItem[] }>({account,rows:[]});
   const session = sessionSource.account===account?sessionSource.rows:[];
   const recent = recentSource.account===account?recentSource.rows:[];
-  useEffect(() => {
-    let active = true;
-    if (!token || !['student','faculty','employee'].includes(user.role ?? '')) return () => { active=false; };
-    api<{data:any[]}>('/parking/my-session', {token}).then(r => { if(active) setSession({account,rows:r.data ?? []}); }).catch(() => {});
-    getParkingHistory(token).then(h => { if(active) setRecent({account,rows:h.slice(0,2)}); }).catch(() => {});
-    return () => { active=false; };
+  const homeRequest = useRef<AbortController | null>(null);
+  const [homeStatus, setHomeStatus] = useState({ account, known: false, loading: true, error: '' });
+  const loadHome = useCallback(async () => {
+    if (!token || !['student','faculty','employee'].includes(user.role ?? '')) return;
+    homeRequest.current?.abort();
+    const request = new AbortController(); homeRequest.current = request;
+    setHomeStatus(previous => ({ ...previous, account, loading: true, error: '' }));
+    const [parking, history] = await Promise.allSettled([
+      api<{data:any[]}>('/parking/my-session', {token, signal:request.signal}), getParkingHistory(token, request.signal),
+    ]);
+    if (request.signal.aborted) return;
+    const known = parking.status === 'fulfilled' && Array.isArray(parking.value.data);
+    if (known && parking.status === 'fulfilled') setSession({account, rows:parking.value.data});
+    if (history.status === 'fulfilled') setRecent({account, rows:history.value.slice(0,2)});
+    setHomeStatus({account, known, loading:false, error: !known ? 'Current parking status could not be verified. Pull down to retry.' : history.status === 'rejected' ? 'Recent parking records could not be refreshed.' : ''});
   }, [token, user.role, account]);
+  useEffect(() => { void loadHome(); return () => homeRequest.current?.abort(); }, [loadHome]);
+  useForegroundRefresh(async () => { if (!homeStatus.loading) await loadHome(); }, {enabled: !!token && ['student','faculty','employee'].includes(user.role ?? '')});
 
   const {
     zones: liveZones,
@@ -167,10 +180,10 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
   const totalFree = liveTotalAvailable;
 
   return (
-    <Frame topInset={false} bottomPad={96}>
+    <Frame topInset={false} bottomPad={96} refreshing={homeStatus.loading} onRefresh={() => void loadHome()}>
       <NavyHeader pb={48}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
-          <View>
+          <View style={{ flex: 1, paddingRight: 12 }}>
             <T s={14} c={C.blue300}>{greeting()}</T>
             <T s={20} w="head" c={C.white}>{user.name}</T>
           </View>
@@ -182,16 +195,17 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
         <View style={{ backgroundColor: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.2)', borderWidth: 1, borderRadius: 16, padding: 16, marginTop: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View>
             <T s={12} w="medium" c={C.blue200}>Current Status</T>
-            <T s={16} w="bold" c={C.white}>{session.length ? 'Currently Parked' : 'Not Parked'}</T>
+            <T s={16} w="bold" c={C.white}>{homeStatus.account !== account || !homeStatus.known ? homeStatus.loading ? 'Checking status…' : 'Status unavailable' : session.length ? 'Currently Parked' : 'Not Parked'}</T>
           </View>
           <View style={{ alignItems: 'flex-end' }}>
             <T s={12} w="medium" c={C.blue200}>Vehicle</T>
-            <T s={16} w="semibold" c={C.white}>{session[0]?.plate_number ?? "No active vehicle"}</T>
+            <T s={16} w="semibold" c={C.white}>{homeStatus.account === account && homeStatus.known ? session[0]?.plate_number ?? "No active vehicle" : "—"}</T>
           </View>
         </View>
       </NavyHeader>
 
       <View style={{ paddingHorizontal: 16, marginTop: -20, gap: 12 }}>
+        {!!homeStatus.error && <Card bg={C.amber50}><T accessibilityRole="alert" s={13} c={C.amber800}>{homeStatus.error}</T></Card>}
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {quick.map(a => (
             <Pressable key={a.label} onPress={() => onNavigate(a.screen)} style={({ pressed }) => ({
@@ -344,38 +358,18 @@ export function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    let active = true;
-
-    async function loadHistory() {
-      if (!token) {
-        setHistory([]);
-        setLoading(false);
-        setError('Please sign in to view your parking history.');
-        return;
-      }
-
-      setLoading(true);
-      setError('');
-
-      try {
-        const result = await getParkingHistory(token);
-        if (active) setHistory(result);
-      } catch (err) {
-        if (active) {
-          setError(err instanceof Error ? err.message : 'Unable to load parking history. Please try again.');
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
-    void loadHistory();
-
-    return () => {
-      active = false;
-    };
+  const historyRequest = useRef<AbortController | null>(null);
+  const loadHistory = useCallback(async () => {
+    historyRequest.current?.abort();
+    if (!token) { setHistory([]); setLoading(false); setError('Please sign in to view your parking history.'); return; }
+    const request = new AbortController(); historyRequest.current = request;
+    setLoading(true); setError('');
+    try { const result = await getParkingHistory(token, request.signal); if (!request.signal.aborted) setHistory(result); }
+    catch (err) { if (!request.signal.aborted) setError(err instanceof Error ? err.message : 'Unable to load parking history.'); }
+    finally { if (!request.signal.aborted) setLoading(false); }
   }, [token]);
+  useEffect(() => { void loadHistory(); return () => historyRequest.current?.abort(); }, [loadHistory]);
+  useForegroundRefresh(async () => { if (!loading) await loadHistory(); }, { enabled: !!token });
 
   const query = q.trim().toLowerCase();
   const rows = history.filter(item => [
@@ -390,14 +384,10 @@ export function HistoryScreen() {
     item.exit_datetime,
   ].some(value => String(value ?? '').toLowerCase().includes(query)));
 
-  const formatDate = (value: string | null) => {
-    if (!value) return 'Not yet recorded';
-    const date = new Date(value.replace(' ', 'T'));
-    return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
-  };
+  const formatDate = (value: string | null) => value ? formatCampusDateTime(value) : 'Not yet recorded';
 
   return (
-    <Frame bottomPad={28}>
+    <Frame bottomPad={28} refreshing={loading} onRefresh={() => void loadHistory()}>
       <View style={{ paddingHorizontal: 20, paddingTop: 24, paddingBottom: 20, gap: 6 }}>
         <T s={11} w="semibold" c={C.royal} style={{letterSpacing:1.5}}>YOUR ACTIVITY</T>
         <T s={24} w="head" c={C.navy}>Parking history</T>

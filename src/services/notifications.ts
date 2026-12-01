@@ -24,7 +24,7 @@ export interface NotificationResponse {
 }
 
 export const notificationApi = {
-  list: (token: string) => api<NotificationResponse>('/notifications', { token }),
+  list: (token: string, signal?: AbortSignal) => api<NotificationResponse>('/notifications', { token, signal }),
   count: (token: string) => api<{ unread_count: number }>('/notifications/unread-count', { token }),
   read: (token: string, id: number) => api(`/notifications/${id}/read`, { token, method: 'PATCH' }),
   readAll: (token: string) => api('/notifications/read-all', { token, method: 'POST' }),

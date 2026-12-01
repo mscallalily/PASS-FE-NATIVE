@@ -1,3 +1,4 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from './AuthContext';
@@ -7,7 +8,7 @@ export type LicenseStatus = 'not_submitted' | 'pending' | 'verified' | 'rejected
 export type LicenseRecord = {
     license_id: number;
     license_number: string;
-    license_type: string;
+    license_type: string | null;
     expiry_date: string;
     original_file_name: string;
     submitted_at: string;
@@ -30,7 +31,6 @@ type ContextType = {
     refresh: () => Promise<void>;
     submit: (input: {
         licenseNo: string;
-        licenseType: string;
         expiry: string;
         file: PickedFile;
     }) => Promise<void>;
@@ -52,7 +52,7 @@ export function LicenseProvider({ children }: {
         token: string;
         record: LicenseRecord | null;
     } | null>(null);
-    const eligible = !!token && !!user && ['student', 'faculty', 'employee'].includes(user.role ?? '') && !user.accountSetup?.required && user.emailVerified !== false && (!user.accountStatus || user.accountStatus === 'active');
+    const eligible = !!token && !!user && ['student', 'faculty', 'employee'].includes(user.role ?? '') && !user.accountSetup?.required && user.emailVerified !== false && (!user.accountStatus || user.accountStatus === 'active' || user.accountStatus === 'pending' && !!user.approvalStep?.startsWith('license_'));
     const submission = eligible && stored?.token === token ? stored.record : null;
     const requestRef = useRef<AbortController | null>(null), currentToken = useRef(token);
     currentToken.current = token;
@@ -96,9 +96,9 @@ export function LicenseProvider({ children }: {
         void refresh();
         return () => requestRef.current?.abort();
     }, [refresh]);
+    useForegroundRefresh(async () => { if (!loading) await refresh(); }, { enabled: eligible, intervalMs: submission?.verification_status === 'processing' || submission?.verification_status === 'pending_review' ? 15000 : 60000 });
     const submit = async (input: {
         licenseNo: string;
-        licenseType: string;
         expiry: string;
         file: PickedFile;
     }) => {
@@ -106,7 +106,6 @@ export function LicenseProvider({ children }: {
             throw new Error('Sign in to submit a license.');
         const form = new FormData();
         form.append('license_number', input.licenseNo);
-        form.append('license_type', input.licenseType);
         form.append('expiry_date', input.expiry);
         form.append('license_file', toUploadFile(input.file));
         await api('/licenses', {

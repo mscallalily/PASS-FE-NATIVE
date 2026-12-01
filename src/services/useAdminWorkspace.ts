@@ -1,3 +1,4 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useAuth } from '../context/AuthContext';
@@ -5,11 +6,12 @@ import { isAdmin } from '../permissions';
 export function useAdminRead<T>(path: string, parse: (value: T) => T) {
     const { user, token } = useAuth(), allowed = !!token && isAdmin(user?.role ?? null);
     const scope = `${user?.id ?? ''}|${user?.role ?? ''}|${token ?? ''}`;
-    const [revision, setRevision] = useState(0), key = `${scope}|${path}|${revision}`;
+    const [revision, setRevision] = useState(0), source = `${scope}|${path}`, key = `${source}|${revision}`;
     const latest = useRef(key);
     latest.current = key;
     const [result, setResult] = useState<{
         key: string;
+        source: string;
         data: T | null;
         error: string;
         loading: boolean;
@@ -19,17 +21,18 @@ export function useAdminRead<T>(path: string, parse: (value: T) => T) {
         if (!allowed || !token)
             return;
         const controller = new AbortController();
-        setResult({ key, data: null, error: '', loading: true });
+        setResult(previous => ({ key, source, data: previous?.source === source ? previous.data : null, error: '', loading: true }));
         api<T>(path, { token, signal: controller.signal }).then(value => {
             if (!controller.signal.aborted && latest.current === key)
-                setResult({ key, data: parse(value), error: '', loading: false });
+                setResult({ key, source, data: parse(value), error: '', loading: false });
         }).catch(error => {
             if (!controller.signal.aborted && latest.current === key)
-                setResult({ key, data: null, error: error instanceof Error ? error.message : 'PASS could not load this workspace.', loading: false });
+                setResult({ key, source, data: null, error: error instanceof Error ? error.message : 'PASS could not load this workspace.', loading: false });
         });
         return () => controller.abort();
     }, [allowed, token, path, key, parse]);
-    const visible = allowed && result?.key === key ? result : null;
+    useForegroundRefresh(() => { if (!result?.loading) refresh(); }, { enabled: allowed });
+    const visible = allowed && result?.source === source ? result : null;
     return { allowed, scope, token, data: visible?.data ?? null, error: visible?.error ?? '', loading: allowed && (!visible || visible.loading), refresh };
 }
 export function useAdminAction(scope: string, token: string | null, allowed: boolean) {

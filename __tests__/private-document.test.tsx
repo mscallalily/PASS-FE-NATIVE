@@ -44,6 +44,19 @@ afterEach(() => {
     jest.useRealTimers();
 });
 describe('private evidence preview', () => {
+    it('invalidates inspection when a replacement document reuses the same URL', async () => {
+        const inspected = jest.fn(), ui = await render(<PrivateDocumentPreview path="/licenses/1/file" revision="first" label="license" onInspected={inspected}/>);
+        await fireEvent.press(screen.getByLabelText('Inspect license'));
+        const image = await screen.findByLabelText('Private license');
+        await fireEvent(image, 'load');
+        expect(inspected).toHaveBeenLastCalledWith(true);
+        const oldLoad = image.props.onLoad;
+        (apiBlob as jest.Mock).mockImplementation(() => new Promise(() => {}));
+        await ui.rerender(<PrivateDocumentPreview path="/licenses/1/file" revision="replacement" label="license" onInspected={inspected}/>);
+        expect(screen.queryByLabelText('Private license')).toBeNull();
+        await act(async () => { oldLoad(); });
+        expect(inspected).toHaveBeenLastCalledWith(false);
+    });
     it('loads on demand and confirms inspection only after image rendering', async () => {
         const inspected = jest.fn();
         await render(<PrivateDocumentPreview path="/licenses/1/file" label="license" onInspected={inspected}/>);

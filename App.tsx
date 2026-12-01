@@ -1,7 +1,8 @@
+import PendingAccountScreen from './src/components/PendingAccountScreen';
 import { isAdmin } from './src/permissions';
 import { useGateAccountBinding } from './src/hooks/useGateNotice';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFonts } from 'expo-font';
@@ -90,8 +91,9 @@ function BottomNav({ role, active, onChange, unreadCount = 0 }: {
     unreadCount?: number;
 }) {
     const insets = useSafeAreaInsets();
+    const { fontScale } = useWindowDimensions();
     return (<View style={{
-        backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.slate100, flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 9, paddingTop: 7, height: 73 + insets.bottom, paddingBottom: insets.bottom + 4, shadowColor: C.navy, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: {
+        backgroundColor: C.white, borderTopWidth: 1, borderTopColor: C.slate100, flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 9, paddingTop: 7, height: Math.max(73, 58 + 15 * fontScale) + insets.bottom, paddingBottom: insets.bottom + 4, shadowColor: C.navy, shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: {
             width: 0, height: -3
         }, elevation: 8
     }}>
@@ -113,8 +115,8 @@ function BottomNav({ role, active, onChange, unreadCount = 0 }: {
                 color: C.white, fontFamily: F.bold, fontSize: 9
             }}>{unreadCount > 99 ? '99+' : unreadCount}</Text></View>}
             </View>
-            <Text numberOfLines={1} style={{
-                fontFamily: on ? F.semibold : F.medium, fontSize: 10, color: on ? C.navy : C.slate500
+            <Text numberOfLines={2} maxFontSizeMultiplier={1.6} style={{
+                textAlign: 'center', fontFamily: on ? F.semibold : F.medium, fontSize: 10, color: on ? C.navy : C.slate500
             }}>{label}</Text>
           </Pressable>);
         })}
@@ -125,18 +127,28 @@ function Root() {
     useGateAccountBinding(user, token);
     const insets = useSafeAreaInsets();
     const [unreadCount, setUnreadCount] = useState(0);
-    const [checkingApproval, setCheckingApproval] = useState(false);
-    const [approvalError, setApprovalError] = useState('');
     const [authScreen, setAuthScreen] = useState<'welcome' | 'login' | 'register' | 'guest-register' | 'forgot' | 'reset' | 'verify'>('welcome');
     const [verifyEmail, setVerifyEmail] = useState('');
     const [tab, setTab] = useState<MobileScreen>('home');
     const [module, setModule] = useState<ModuleKey | null>(null);
+    useEffect(() => {
+        const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (user) {
+                if (tab === 'module-detail') { setModule(null); setTab('modules'); return true; }
+                if (['vehicles', 'license', 'release'].includes(tab)) { setTab('profile'); return true; }
+                if (tab !== 'home') { setTab('home'); return true; }
+            } else if (authScreen !== 'welcome') { setAuthScreen('welcome'); return true; }
+            return false;
+        });
+        return () => subscription.remove();
+    }, [user?.id, user?.role, tab, authScreen]);
     const openModule = (key: ModuleKey) => {
         if (!canAccessModule(user?.role ?? null, key))
             return;
         setModule(key);
         setTab('module-detail');
     };
+    useEffect(() => { setTab('home'); setModule(null); }, [user?.id, user?.role, token]);
     const guest = useGuestRequest();
     // Unread badges reflect the server, not a decorative hardcoded dot.
     useEffect(() => {
@@ -198,71 +210,11 @@ function Root() {
     };
     if (user.accountSetup?.required)
         return <AccountSetupScreen />;
-    // Laravel intentionally permits verified, pending applicants to read only /me and /logout.
-    if (user.accountStatus === 'pending') {
-        const checkStatus = async () => {
-            if (checkingApproval)
-                return;
-            setCheckingApproval(true);
-            setApprovalError('');
-            try {
-                await refreshUser();
-            }
-            catch (e) {
-                setApprovalError(e instanceof Error ? e.message : 'Could not refresh the account.');
-            }
-            finally {
-                setCheckingApproval(false);
-            }
-        };
-        return <View style={{
-            flex: 1, backgroundColor: C.bg, paddingTop: insets.top + 30, paddingHorizontal: 24, gap: 16
-        }}>
-      <StatusBar style="dark"/>
-      <View style={{
-            alignItems: 'center', padding: 25, backgroundColor: C.white, borderRadius: 20, gap: 12, borderWidth: 1, borderColor: C.slate200
-        }}>
-        <ShieldCheck size={40} color={C.royal}/>
-        <Text style={{
-            color: C.navy, fontFamily: F.headBold, fontSize: 22, textAlign: 'center'
-        }}>Account awaiting approval</Text>
-        <Text style={{
-            color: C.slate600, fontFamily: F.regular, fontSize: 14, textAlign: 'center', lineHeight: 21
-        }}>
-          Welcome, {user.name}. Your email is verified, but PASS staff still need to review your institutional ID.
-          Automatic ID verification is not a substitute for staff review when the evidence is uncertain.
-        </Text>
-        <Text style={{
-            color: C.slate500, fontFamily: F.medium, fontSize: 13, textAlign: 'center'
-        }}>
-          {user.registrationCategory === 'shs' ? 'Senior High School registrations always require staff approval.' :
-                user.schoolIdCheckStatus === 'manual_review' || user.schoolIdCheckStatus === 'unavailable'
-                    ? 'Your ID needs manual review. An unreadable ID is not an automatic rejection.'
-                    : 'If your ID matched automatically, allow a moment for the server to update your application.'}
-        </Text>
-        {!!approvalError && <Text style={{
-            color: C.red600, fontFamily: F.medium, fontSize: 13
-        }}>{approvalError}</Text>}
-        <Pressable accessibilityRole="button" disabled={checkingApproval} onPress={() => void checkStatus()} style={{
-            padding: 14, alignItems: 'center', alignSelf: 'stretch', backgroundColor: C.royal, borderRadius: 12, opacity: checkingApproval ? .65 : 1
-        }}>
-          <Text style={{
-            color: C.white, fontFamily: F.bold, fontSize: 14
-        }}>{checkingApproval ? 'Checking approval…' : 'Check approval status'}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void handleLogout()} style={{
-            padding: 14
-        }}>
-          <Text style={{
-            color: C.royal, fontFamily: F.semibold, fontSize: 14
-        }}>Sign out</Text>
-        </Pressable>
-      </View>
-    </View>;
-    }
+    // Pending applicants stay outside parking services; the server exposes their review stage.
+    if (user.accountStatus === 'pending') return <PendingAccountScreen />;
     // Screens with a navy header run edge-to-edge, so the status bar icons must be light there.
     const navyHeader = ['profile', 'home', 'modules', 'module-detail', 'notifications', 'parking', 'vehicles'].includes(tab);
-    return (<View style={{
+    return (<View key={`${user.id}|${user.role}|${token ?? ''}`} style={{
         flex: 1, backgroundColor: C.bg
     }}>
       <StatusBar style={navyHeader ? 'light' : 'dark'}/>

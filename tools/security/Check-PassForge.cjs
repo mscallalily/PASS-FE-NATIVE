@@ -13,7 +13,7 @@ function malformedSignature(forge,key,digest){
 }
 function main(){
   const forge=req('node-forge'),version=req('node-forge/package.json').version;
-  assert.equal(version,'1.4.2','Install the reviewed node-forge 1.4.2 dependency.');
+  assert.equal(version,'1.4.4','Install the reviewed node-forge 1.4.4 dependency.');
   const resolved=req.resolve('node-forge');
   for(const consumer of ['@expo/cli','@expo/code-signing-certificates']){
     const consumerRequire=createRequire(path.join(root,'node_modules',consumer,'package.json'));
