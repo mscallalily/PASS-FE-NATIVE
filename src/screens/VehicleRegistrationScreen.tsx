@@ -43,6 +43,7 @@ export default function VehicleRegistrationScreen() {
     const licenseEligible = licenseStatus === 'verified' && !!submission?.expiry_date && submission.expiry_date.slice(0, 10) >= campusToday();
     const [vehicles, setVehicles] = useState<Vehicle[]>([]), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [showForm, setShowForm] = useState(false);
     const [page, setPage] = useState(1), [meta, setMeta] = useState<ListMeta | null>(null), [search, setSearch] = useState(''), [appliedSearch, setAppliedSearch] = useState(''), [selectedPlate, setSelectedPlate] = useState('');
+    const [orFile, setOrFile] = useState<PickedFile | null>(null);
     const [photo, setPhoto] = useState<PickedFile | null>(null), [crFile, setCrFile] = useState<PickedFile | null>(null), [cr, setCr] = useState<Reading | null>(null);
     const [edits, setEdits] = useState<Partial<VehicleDetails>>({}), [checked, setChecked] = useState<Partial<VehicleDetails>>({}), [resubmittingId, setResubmittingId] = useState<string | null>(null), [replacementId, setReplacementId] = useState<string | null>(null), [replacementPhoto, setReplacementPhoto] = useState<PickedFile | null>(null);
     const lock = useRef(false), loadRequest = useRef<AbortController | null>(null), alive = useRef(true);
@@ -105,7 +106,7 @@ export default function VehicleRegistrationScreen() {
         return () => clearInterval(timer);
     }, [processing, load]);
     const reset = () => {
-        setCrFile(null);
+        setOrFile(null); setCrFile(null);
         setCr(null);
         setPhoto(null);
         setEdits({});
@@ -155,7 +156,7 @@ export default function VehicleRegistrationScreen() {
             vehicle_id: number;
             message: string;
         }>(resubmittingId ? `/vehicles/${resubmittingId}/resubmit` : '/vehicles', {
-            token, method: 'POST', form: vehicleBody(form, crFile, photo), timeoutMs: 120000
+            token, method: 'POST', form: vehicleBody(form, crFile, photo, orFile), timeoutMs: 120000
         });
         if (!result.vehicle_id || typeof result.message !== 'string')
             throw new Error('PASS returned an incomplete registration response. Refresh your vehicles before submitting again.');
@@ -248,7 +249,8 @@ export default function VehicleRegistrationScreen() {
     }}/>
     {showForm && <Card style={{
             gap: 14
-        }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your CR'}</T><T s={12} c={C.slate600}>Upload a clear photo of your CR and check the vehicle details. PASS reads the CR again before approval.</T>
+        }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your CR'}</T><T s={12} c={C.slate600}>Upload a clear photo of your CR and check the vehicle details. Correct the suggested fields. Admin reviews the original documents before approving.</T>
+      <FileUpload label="Official Receipt (OR) — optional" file={orFile} onChange={setOrFile} disabled={busy} onError={setError}/>
       <VehicleDocumentReview kind="CR" file={crFile} disabled={busy} onChange={choose} onReading={setCr} onError={setError}/>
       <Card bg={review.tone === 'success' ? C.green50 : C.blue50}><T s={14} w="semibold">{review.title}</T><T s={12}>{review.message}</T>{review.basis.map((basis, i) => <T key={i} s={11} c={C.slate600}>{basis}</T>)}</Card>
       <View pointerEvents={busy ? 'none' : 'auto'} style={{

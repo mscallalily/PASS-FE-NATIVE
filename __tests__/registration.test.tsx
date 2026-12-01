@@ -15,7 +15,7 @@ jest.mock('../src/api/upload', () => ({ toUploadFile: () => new (require('buffer
 const response = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
 beforeEach(() => { (global as any).fetch = jest.fn(); });
 
-describe('ID autofill, email and read-only license registration', () => {
+describe('Editable ID and license registration with Admin review', () => {
   it('keeps office aliases out of the college picker while retaining a real college', async () => {
     const departments = ['Engineering', 'security  office', ' HR Department ', 'IT\tDepartment', 'Registrar\u00A0Office'].map((name, i) => ({ department_id: i + 1, department_code: 'QA' + i, department_name: name }));
     (global.fetch as jest.Mock).mockImplementation((url: string) => Promise.resolve(response(url.endsWith('/departments') ? { data: departments } : {
@@ -23,7 +23,7 @@ describe('ID autofill, email and read-only license registration', () => {
     })));
     await render(<RegistrationForm onBackToLogin={() => {}} />);
     await fireEvent.press(screen.getByText('Take ID photo'));
-    await waitFor(() => expect(screen.getByText('MARIA ELENA')).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue('MARIA ELENA')).toBeTruthy());
     await fireEvent.press(screen.getByText('Select'));
     expect(screen.getByText('Engineering')).toBeTruthy();
     for (const department of departments.slice(1)) expect(screen.queryByText(department.department_name)).toBeNull();
@@ -46,7 +46,7 @@ describe('ID autofill, email and read-only license registration', () => {
     await render(<RegistrationForm onBackToLogin={() => {}} />);
     await fireEvent.changeText(screen.getByLabelText('Institutional email'),'maria@dyci.edu.ph');
     await fireEvent.press(screen.getByText('Take ID photo'));
-    await waitFor(() => expect(screen.getByText('Retake your ID photo')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Review and correct your ID details')).toBeTruthy());
     expect(screen.getByText('Send verification code')).toBeDisabled();
     expect(screen.queryByLabelText('First name')).toBeNull();
     expect(screen.queryByLabelText('Your contact number')).toBeNull();
@@ -73,9 +73,10 @@ describe('ID autofill, email and read-only license registration', () => {
     expect(screen.queryByLabelText('First name')).toBeNull();
     expect(screen.queryByLabelText('Birth date')).toBeNull();
     await fireEvent.press(screen.getByText('Take ID photo'));
-    await waitFor(() => expect(screen.getByText('MARIA ELENA')).toBeTruthy());
-    expect(screen.queryByDisplayValue('MARIA ELENA')).toBeNull();
-    expect(screen.queryByDisplayValue('2026-01234')).toBeNull();
+    await waitFor(() => expect(screen.getByDisplayValue('MARIA ELENA')).toBeTruthy());
+    expect(screen.getByDisplayValue('MARIA ELENA')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('First name'), 'MARIA E.');
+    expect(screen.getByDisplayValue('2026-01234')).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText('Your contact number'),'09123456789');
     await fireEvent.press(screen.getByText('Select'));
     await fireEvent.press(screen.getByText('Engineering'));
@@ -85,14 +86,15 @@ describe('ID autofill, email and read-only license registration', () => {
     await fireEvent.press(screen.getByText('Verify email'));
     await waitFor(() => expect(screen.getByText('Take photo')).toBeTruthy());
     await fireEvent.press(screen.getByText('Take photo'));
-    await waitFor(() => expect(screen.getByText('N01-23-456789')).toBeTruthy());
-    expect(screen.queryByDisplayValue('N01-23-456789')).toBeNull();
+    await waitFor(() => expect(screen.getByDisplayValue('N01-23-456789')).toBeTruthy());
+    expect(screen.getByDisplayValue('N01-23-456789')).toBeTruthy();
+    await fireEvent.changeText(screen.getByDisplayValue('N01-23-456789'), 'N01-23-456780');
     if (licenseStatus !== 'pending_review') {
       expect(screen.getByText('Review & create account')).toBeDisabled();
       expect((global.fetch as jest.Mock).mock.calls.some(c => c[0].endsWith('/register'))).toBe(false);
       return;
     }
-    expect(screen.getByText('License needs staff review')).toBeTruthy();
+    expect(screen.getByText('License awaiting Admin review')).toBeTruthy();
     await fireEvent.press(screen.getByText('Review & create account'));
     await fireEvent.changeText(screen.getByLabelText('Choose password'),'safe-password');
     await fireEvent.changeText(screen.getByLabelText('Confirm password'),'safe-password');
@@ -103,10 +105,11 @@ describe('ID autofill, email and read-only license registration', () => {
     expect(started[1].body).toBeInstanceOf(FormData);
     expect(started[1].body.get('id_check_receipt')).toBe('signed-receipt');
     expect(started[1].body.get('first_name')).toBeNull();
+    expect(started[1].body.get('identity[first_name]')).toBe('MARIA E.');
     expect(started[1].body.get('birth_date')).toBeNull();
     const call=(global.fetch as jest.Mock).mock.calls.find(c => c[0].endsWith('/register'));
     expect(call[1].headers['X-Registration-Key']).toBe('owner-secret');
-    expect(JSON.parse(call[1].body)).toEqual({ session_id: 'synthetic-session', password: 'safe-password', password_confirmation: 'safe-password', agree: true });
+    expect(JSON.parse(call[1].body)).toEqual({ session_id: 'synthetic-session', password: 'safe-password', password_confirmation: 'safe-password', agree: true, license_fields: {...license.fields, license_number: 'N01-23-456780'} });
   });
 });
 

@@ -10,8 +10,8 @@ export function photoProblem(file: PickedFile | null, label: string): string | n
         return `${label} must be 5 MB or smaller.`;
     return null;
 }
-export function vehicleBody(details: VehicleDetails, cr: PickedFile | null, photo: PickedFile | null = null): FormData {
-    const issue = photoProblem(cr, 'Certificate of Registration (CR)') || (photo && photoProblem(photo, 'vehicle photo'));
+export function vehicleBody(details: VehicleDetails, cr: PickedFile | null, photo: PickedFile | null = null, or: PickedFile | null = null): FormData {
+    const issue = photoProblem(cr, 'Certificate of Registration (CR)') || (photo && photoProblem(photo, 'vehicle photo')) || (or && photoProblem(or, 'Official Receipt (OR)'));
     if (issue)
         throw new Error(issue);
     if (REQUIRED_DETAILS.some(key => !details[key].trim()))
@@ -28,6 +28,7 @@ export function vehicleBody(details: VehicleDetails, cr: PickedFile | null, phot
         if (value.trim())
             body.append(key, key === 'vehicle_type' ? value.trim() : value.trim().toUpperCase());
     body.append('cr_document', toUploadFile(cr!) as unknown as Blob, cr!.name);
+    if (or) body.append('or_document', toUploadFile(or) as unknown as Blob, or.name);
     if (photo)
         body.append('vehicle_photo', toUploadFile(photo) as unknown as Blob, photo.name);
     return body;

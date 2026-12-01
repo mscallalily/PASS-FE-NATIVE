@@ -359,8 +359,11 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
     const [busy, setBusy] = useState(false);
     const [code, setCode] = useState('');
     const [crReasons, setCrReasons] = useState<Record<number, string>>({});
+    const [inspectedOrs, setInspectedOrs] = useState<Record<number, boolean>>({});
     const [inspectedCrs, setInspectedCrs] = useState<Record<number, boolean>>({});
     const [licenseReviewReasons, setLicenseReviewReasons] = useState<Record<number, string>>({});
+    const [printedLicenses, setPrintedLicenses] = useState<Record<number, Record<string, string>>>({});
+    const [inspectedSchoolIds, setInspectedSchoolIds] = useState<Record<number, boolean>>({});
     const [inspectedLicenses, setInspectedLicenses] = useState<Record<number, boolean>>({});
     const actionLock = useRef(false), requestRef = useRef<AbortController | null>(null);
     const [inviteFormOpen, setInviteFormOpen] = useState(false);
@@ -511,7 +514,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
         {(r.schoolIdCheck.reasons ?? []).map((reason: string, index: number) => <T s={12} key={index} c={C.amber800}>{reason}</T>)}
         <T s={12} c={C.slate500}>OCR text does not prove membership or ID authenticity. Check the original document before deciding.</T>
       </Card>}
-      {module === 'users' && r.schoolIdSubmitted && <PrivateDocumentPreview path={`/admin/users/${id}/school-id`} label="institutional ID"/>}
+      {module === 'users' && r.schoolIdSubmitted && <PrivateDocumentPreview path={`/admin/users/${id}/school-id`} label="institutional ID" onInspected={ready => setInspectedSchoolIds(previous => previous[id] === ready ? previous : {...previous, [id]: ready})}/>}
       {usable.length > 3 && <Pressable accessibilityRole="button" onPress={() => setExpanded(prev => ({
             ...prev, [identifier]: !prev[identifier]
         }))} style={{
@@ -519,7 +522,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
         }}><T s={12} w="medium" c={C.royal}>{open ? 'Show less' : `View all details (${usable.length})`}  {open ? '↑' : '↓'}</T></Pressable>}
       {module === 'users' && isAdmin(user?.role ?? null) && r.status === 'pending' && <View style={{
             gap: 8, marginTop: 8
-        }}><Btn label="Approve account" disabled={busy} onPress={() => confirm('Approve account', `/admin/users/${id}/approve`, 'PATCH')} py={10}/><Btn label="Reject account" disabled={busy} bg={C.red600} onPress={() => confirm('Reject account', `/admin/users/${id}/reject`, 'PATCH')} py={10}/></View>}
+        }}><Btn label="Approve account" disabled={busy || (r.schoolIdCheck?.status === 'pending_review' && !inspectedSchoolIds[id])} onPress={() => confirm('Approve account', `/admin/users/${id}/approve`, 'PATCH', {confirmed_school_id: !!inspectedSchoolIds[id]})} py={10}/><Btn label="Reject account" disabled={busy} bg={C.red600} onPress={() => confirm('Reject account', `/admin/users/${id}/reject`, 'PATCH')} py={10}/></View>}
       {module === 'licenses-review' && <View style={{
                 gap: 8, marginTop: 8
             }}>
@@ -532,13 +535,14 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
                     string,
                     any
                 ]) => <T key={key} s={11}>{key.replace(/_/g, ' ')}: {value?.result ?? ''} {value?.detail ?? ''}</T>)}
-        {r.verification_status !== 'verified' && r.verification_status !== 'processing' && <>
-          <T s={12} c={C.slate500}>Review the private document and OCR evidence before making an exception decision. For PDFs or any unreadable evidence, use the authorized web review.</T>
+        {isAdmin(user?.role ?? null) && r.verification_status !== 'verified' && r.verification_status !== 'processing' && <>
+          <T s={12} c={C.slate500}>Compare the corrected details with the original document before approving. For PDFs or any unreadable evidence, use the authorized web review.</T>
           <Field label="Staff review reason" value={licenseReviewReasons[id] ?? ''} placeholder="Explain your decision / correction needed" onChangeText={value => setLicenseReviewReasons(previous => ({
                     ...previous, [id]: value
                 }))}/>
-          <Btn label="Verify as staff exception" disabled={busy || !inspectedLicenses[id] || !(licenseReviewReasons[id] ?? '').trim()} onPress={() => confirm('Verify license', `/licenses/${id}/review`, 'PATCH', {
-                    decision: 'verified', reason: (licenseReviewReasons[id] ?? '').trim() || null
+          {(r.ocr_result?.signup_manual_review || r.ocr_result?.applicant_editable) && ['license_number', 'birth_date', 'expiry_date'].map(key => <Field key={key} label={pretty(key)} placeholder={key.endsWith('date') ? 'YYYY-MM-DD' : 'Printed license number'} value={printedLicenses[id]?.[key] ?? r.ocr_result?.submitted_fields?.[key] ?? r[key]?.slice?.(0, key.endsWith('date') ? 10 : undefined) ?? ''} onChangeText={value => setPrintedLicenses(previous => ({...previous, [id]: {...previous[id], [key]: value}}))}/>)}
+          <Btn label="Approve license" disabled={busy || !inspectedLicenses[id] || !(licenseReviewReasons[id] ?? '').trim()} onPress={() => confirm('Verify license', `/licenses/${id}/review`, 'PATCH', {
+                    decision: 'verified', reason: (licenseReviewReasons[id] ?? '').trim() || null, ...((r.ocr_result?.signup_manual_review || r.ocr_result?.applicant_editable) ? {...Object.fromEntries(['license_number', 'birth_date', 'expiry_date'].map(key => [key, printedLicenses[id]?.[key] ?? r.ocr_result?.submitted_fields?.[key] ?? r[key]?.slice?.(0, key.endsWith('date') ? 10 : undefined) ?? ''])), confirmed_identity: true} : {})
                 })} py={10}/>
           <Btn label="Request correction" disabled={busy} bg={C.red600} onPress={() => {
                         const reason = (licenseReviewReasons[id] ?? '').trim();
@@ -558,17 +562,18 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
       {module === 'authorizations' && r.authorization_status === 'approved' && <Btn label="Suspend authorization" bg={C.red600} py={10} disabled={busy} onPress={() => confirm('Suspend authorization', `/vehicles/authorizations/${r.authorization_id}/suspend`, 'PATCH', {
             reason: 'Suspended by the parking administrator.'
         })}/>}
-      {module === 'authorizations' && r.authorization_status === 'pending' && r.document_check_status === 'pending_review' && <View>
+      {module === 'authorizations' && isAdmin(user?.role ?? null) && r.authorization_status === 'pending' && r.document_check_status === 'pending_review' && <View>
         <T s={13} w="semibold">Pending CR review</T>
         <T s={12}>{[r.plate_number, r.vehicle_type, r.make, r.model, r.color, r.year_model].filter(Boolean).join(' · ')}</T>
         {!!r.remarks && <T s={12}>{r.remarks}</T>}
         <PrivateDocumentPreview path={`/vehicles/${r.vehicle_id}/documents/cr`} label="Certificate of Registration" onInspected={ready => setInspectedCrs(previous => previous[id] === ready ? previous : { ...previous, [id]: ready })}/>
-        <T s={12}>Approve only after comparing these details with the CR and checking any printed validity date.</T>
+        {!!r.has_or && <PrivateDocumentPreview path={`/vehicles/${r.vehicle_id}/documents/or`} label="Official Receipt" onInspected={ready => setInspectedOrs(previous => previous[id] === ready ? previous : {...previous, [id]: ready})}/>}
+        <T s={12}>Approve only after comparing these details with the OR/CR and checking any printed validity date.</T>
         <Field label="Reason for returning" value={crReasons[id] ?? ''} onChangeText={value => setCrReasons(previous => ({ ...previous, [id]: value }))} maxLength={255}/>
-        <Btn label="Confirm CR and approve" py={10} disabled={busy || !inspectedCrs[id]} onPress={() => confirm('Approve vehicle', `/vehicles/authorizations/${id}/review`, 'PATCH', { decision: 'approve', confirmed_cr: true })}/>
+        <Btn label="Confirm CR and approve" py={10} disabled={busy || !inspectedCrs[id] || (!!r.has_or && !inspectedOrs[id])} onPress={() => confirm('Approve vehicle', `/vehicles/authorizations/${id}/review`, 'PATCH', { decision: 'approve', confirmed_cr: true, ...(r.has_or ? {confirmed_or: true} : {}) })}/>
         <Btn label="Return for correction" py={10} disabled={busy || !crReasons[id]?.trim()} onPress={() => confirm('Return vehicle registration', `/vehicles/authorizations/${id}/review`, 'PATCH', { decision: 'return', reason: crReasons[id].trim() })}/>
       </View>}
-      {module === 'authorizations' && r.authorization_status === 'pending' && r.document_check_status !== 'pending_review' && <T s={12} c={C.slate600}>Vehicle decisions use the automatic CR check. Staff can act when the status is Pending CR review.</T>}
+      {module === 'authorizations' && r.authorization_status === 'pending' && r.document_check_status !== 'pending_review' && <T s={12} c={C.slate600}>Vehicle details and original documents require Admin review before approval.</T>}
       {module === 'authorizations' && r.authorization_status === 'suspended' && <Btn label="Lift suspension" py={10} disabled={busy} onPress={() => confirm('Lift suspension', `/vehicles/authorizations/${r.authorization_id}/lift-suspension`, 'PATCH')}/>}
       {module === 'violations' && r.violation_status === 'open' && <Btn label="Acknowledge incident" py={10} disabled={busy} onPress={() => confirm('Acknowledge incident', `/violations/${r.violation_id}`, 'PATCH', {
             action: 'acknowledge'
