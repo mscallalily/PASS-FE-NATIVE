@@ -122,3 +122,18 @@ test("an obsolete upload cannot advance a replacement registration after its for
   })
   expect(saved).not.toHaveBeenCalled()
 })
+
+test("a replacement CR reading preserves entered details and OR reading is explicitly requested", async () => {
+  ;(api as jest.Mock).mockResolvedValue({fields: {make: "HONDA"}, message: "Check this OCR reading against the original.", issues: ["Some printed text could not be read."]})
+  await render(<RegistrationVehicleForm session={{id: "draft", key: "owner-key"}} initial={fields} onSaved={jest.fn()} />)
+  await fireEvent.press(screen.getByText("Certificate of Registration (CR)"))
+  await screen.findByText(/Check this OCR reading against the original/)
+  expect(screen.getByDisplayValue("TOYOTA")).toBeTruthy()
+  expect(screen.queryByDisplayValue("HONDA")).toBeNull()
+  await fireEvent.press(screen.getByText("Current Official Receipt (OR)"))
+  expect((api as jest.Mock).mock.calls).toHaveLength(1)
+  await fireEvent.press(screen.getByText("Read OR suggestions"))
+  await waitFor(() => expect((api as jest.Mock).mock.calls).toHaveLength(2))
+  expect((api as jest.Mock).mock.calls[1][1].form.get("document_type")).toBe("vehicle_or")
+  expect(screen.getByDisplayValue("TOYOTA")).toBeTruthy()
+})
