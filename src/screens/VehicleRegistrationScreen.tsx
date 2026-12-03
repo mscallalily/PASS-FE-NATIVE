@@ -1,3 +1,7 @@
+import RegistrationWorkspace from '../components/RegistrationWorkspace';
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
+import DateTimeField from '../components/DateTimeField';
+import VehicleRegistrationRenewal from '../components/VehicleRegistrationRenewal';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { CheckCircle, RefreshCw } from 'lucide-react-native';
@@ -30,6 +34,7 @@ type Vehicle = {
     registrationStatus?: string;
     selectedForUse?: boolean;
     switchLocked?: boolean;
+    consolidatedApplicationId?: number | null;
     canResubmit?: boolean;
     rejectionReason?: string | null;
     documentCheck?: {
@@ -39,8 +44,10 @@ type Vehicle = {
 };
 const TYPES = ['Sedan', 'SUV', 'Hatchback', 'Pickup', 'Motorcycle', 'Van'];
 export default function VehicleRegistrationScreen() {
-    const { token } = useAuth(), { status: licenseStatus, submission } = useLicense();
+    const { token, user } = useAuth(), { status: licenseStatus, submission } = useLicense();
     const licenseEligible = licenseStatus === 'verified' && !!submission?.expiry_date && submission.expiry_date.slice(0, 10) >= campusToday();
+    const [renewing,setRenewing] = useState<Vehicle|null>(null);
+    const [registrationFrom,setRegistrationFrom] = useState(''), [registrationUntil,setRegistrationUntil] = useState('');
     const [vehicles, setVehicles] = useState<Vehicle[]>([]), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState(''), [showForm, setShowForm] = useState(false);
     const [page, setPage] = useState(1), [meta, setMeta] = useState<ListMeta | null>(null), [search, setSearch] = useState(''), [appliedSearch, setAppliedSearch] = useState(''), [selectedPlate, setSelectedPlate] = useState('');
     const [orFile, setOrFile] = useState<PickedFile | null>(null);
@@ -96,15 +103,7 @@ export default function VehicleRegistrationScreen() {
         return () => loadRequest.current?.abort();
     }, [load]);
     const processing = vehicles.some(v => v.documentCheck?.status === 'processing');
-    useEffect(() => {
-        if (!processing)
-            return;
-        const timer = setInterval(() => {
-            if (!lock.current)
-                void load();
-        }, 5000);
-        return () => clearInterval(timer);
-    }, [processing, load]);
+    useForegroundRefresh(async () => { if (!lock.current && !loading) await load(); }, { enabled: !!token && !showForm, intervalMs: processing ? 5000 : 15000 });
     const reset = () => {
         setOrFile(null); setCrFile(null);
         setCr(null);
@@ -150,13 +149,16 @@ export default function VehicleRegistrationScreen() {
     const register = () => write(async () => {
         if (!licenseEligible)
             throw new Error('Check your verified, unexpired driver’s license before submitting.');
+        if (!orFile || !registrationFrom || !registrationUntil) throw new Error('Upload the current OR and enter the registration validity period.');
         if (!crFile || review.tone === 'reading')
             throw new Error('Upload the CR and wait for the reader.');
+        const body = vehicleBody(form, crFile, photo, orFile);
+        body.append('registration_valid_from', registrationFrom); body.append('registration_valid_until', registrationUntil);
         const result = await api<{
             vehicle_id: number;
             message: string;
         }>(resubmittingId ? `/vehicles/${resubmittingId}/resubmit` : '/vehicles', {
-            token, method: 'POST', form: vehicleBody(form, crFile, photo, orFile), timeoutMs: 120000
+            token, method: 'POST', form: body, timeoutMs: 120000
         });
         if (!result.vehicle_id || typeof result.message !== 'string')
             throw new Error('PASS returned an incomplete registration response. Refresh your vehicles before submitting again.');
@@ -197,10 +199,11 @@ export default function VehicleRegistrationScreen() {
             await load();
         }
     });
-    return <Frame topInset={false} bottomPad={96}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>CR registration, status and entry selection</T></NavyHeader>
+    return <Frame topInset={false} bottomPad={96} refreshing={loading} onRefresh={() => void load()}><NavyHeader pb={28}><T s={22} w="head" c={C.white}>My Vehicles &amp; RFID</T><T s={12} c={C.blue300}>CR registration, status and entry selection</T></NavyHeader>
   <View style={{
         padding: 20, gap: 14
     }}>
+    {user?.hasUnifiedRegistration && <RegistrationWorkspace/>}
     {!licenseEligible && <Card bg={C.amber50}><T s={13}>A verified, unexpired driver’s license is required before registering a vehicle. Check your license status first.</T></Card>}
     {!!error && <Card border={C.red200} bg={C.red50}><T s={13} c={C.red700} accessibilityRole="alert">{error}</T></Card>}{!!notice && <Card bg={C.blue50}><T s={13} c={C.navy} accessibilityLiveRegion="polite">{notice}</T></Card>}
     <Btn label="Refresh vehicles" icon={<RefreshCw color={C.white} size={16}/>} py={11} disabled={loading || busy} onPress={() => {
@@ -225,6 +228,7 @@ export default function VehicleRegistrationScreen() {
         {!vehicle.selectedForUse && <Btn label="Use this vehicle" py={10} disabled={!eligible || busy} onPress={() => {
                 void select(vehicle);
             }}/>}
+        {!vehicle.consolidatedApplicationId && approved && <Btn label="Renew OR/CR" onPress={()=>setRenewing(vehicle)} disabled={busy||!!vehicle.switchLocked} bg={C.blue50} color={C.royal}/>}
         {vehicle.canResubmit && <Btn label="Correct and resubmit CR" py={10} bg={C.blue50} color={C.royal} disabled={busy || !licenseEligible} onPress={() => {
                 reset();
                 setResubmittingId(id);
@@ -247,10 +251,13 @@ export default function VehicleRegistrationScreen() {
         setResubmittingId(null);
         setShowForm(v => !v);
     }}/>
+    {renewing && <VehicleRegistrationRenewal id={String(renewing.id)} plate={renewing.plate??renewing.plate_number??''} onClose={()=>setRenewing(null)} onSaved={()=>{setRenewing(null);setNotice('Registration renewal submitted for review.');void load();}}/>}
     {showForm && <Card style={{
             gap: 14
         }}><T s={17} w="bold" c={C.navy}>{resubmittingId ? 'Correct vehicle registration' : 'Register with your CR'}</T><T s={12} c={C.slate600}>Upload a clear photo of your CR and check the vehicle details. Correct the suggested fields. Admin reviews the original documents before approving.</T>
-      <FileUpload label="Official Receipt (OR) — optional" file={orFile} onChange={setOrFile} disabled={busy} onError={setError}/>
+      <FileUpload label="Current Official Receipt (OR)" file={orFile} onChange={setOrFile} imagesOnly disabled={busy} onError={setError}/>
+      <DateTimeField label="Registration valid from" value={registrationFrom} disabled={busy} onChange={setRegistrationFrom}/>
+      <DateTimeField label="Registration valid until" value={registrationUntil} disabled={busy} onChange={setRegistrationUntil}/>
       <VehicleDocumentReview kind="CR" file={crFile} disabled={busy} onChange={choose} onReading={setCr} onError={setError}/>
       <Card bg={review.tone === 'success' ? C.green50 : C.blue50}><T s={14} w="semibold">{review.title}</T><T s={12}>{review.message}</T>{review.basis.map((basis, i) => <T key={i} s={11} c={C.slate600}>{basis}</T>)}</Card>
       <View pointerEvents={busy ? 'none' : 'auto'} style={{

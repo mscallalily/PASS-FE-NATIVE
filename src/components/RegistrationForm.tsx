@@ -1,5 +1,7 @@
+import * as SecureStore from 'expo-secure-store';
 import DateTimeField from './DateTimeField';
 import { isCollegeDepartment } from '../services/registrationDepartments';
+import RegistrationVehicleForm from './RegistrationVehicleForm';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Pressable, Share, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -11,13 +13,13 @@ import { C } from '../theme';
 import { Btn, ErrorBox, Field, PickedFile, T } from './ui';
 import { Select } from './Select';
 
-export const REGISTRATION_STEPS = ['Institutional ID', 'Verify email', 'Driver’s license', 'Review & create'] as const;
+export const REGISTRATION_STEPS = ['Institutional ID', 'Verify email', 'Driver’s license', 'Vehicle & OR/CR', 'Review & submit'] as const;
 type Category = 'college' | 'employee' | 'shs';
 type Draft = { email: string; registration_category: Category; first_name: string; middle_initial: string; middle_name: string; last_name: string; suffix: string; birth_date: string; user_code: string; department: string; contact_number: string; year_level: string; section: string };
 type IdCheck = { status: 'passed' | 'retake' | 'unavailable' | 'pending_review'; message: string; fields: Record<string, string>; profile_fields: Record<string, string>; receipt: string | null };
 const ID_LABELS: Record<string, string> = { first_name: 'First name', last_name: 'Surname', middle_initial: 'Middle initial', middle_name: 'Middle name (optional)', suffix: 'Suffix', user_code: 'Institutional ID number' };
 type License = { status: 'passed' | 'blocked' | 'retake' | 'unavailable' | 'pending_review'; message: string; fields: Record<string, string | null>; reasons: string[] };
-type Status = { email_verified: boolean; completed: boolean; school_id_status?: 'matched' | 'pending_review'; expires_at: string; license_processing: boolean; license: License | null };
+type Status = { license_revision?: string; draft_fields?: Partial<Draft>; confirmed_license_fields?: Record<string,string>;  vehicle?: any; vehicle_types?: string[]; email_verified: boolean; completed: boolean; school_id_status?: 'matched' | 'pending_review'; expires_at: string; license_processing: boolean; license: License | null };
 type Session = { id: string; key: string };
 type Department = { department_id: number; department_code: string; department_name: string };
 const INITIAL: Draft = { email: '', registration_category: 'college', first_name: '', middle_initial: '', middle_name: '', last_name: '', suffix: '', birth_date: '', user_code: '', department: '', contact_number: '', year_level: '', section: '' };
@@ -131,20 +133,51 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
   });
   const restart = () => act(async () => {
     if (session && !expired) await call('', { method: 'DELETE' });
-    setLicenseEdits({}); setSession(null); setStatus(null); setIdFile(null); setIdCheck(null); setDraft(d => ({ ...INITIAL, email: d.email })); setStep(0); setHandoff(null); setExpired(false); setFile(null); selectedRef.current = false; setPassword(''); setConfirmation(''); setAgree(false); setCode(''); setMessage('Upload your institutional ID again, then verify your email and license.');
+    void SecureStore.deleteItemAsync('pass-registration-draft-v2').catch(() => {}); setLicenseEdits({}); setSession(null); setStatus(null); setIdFile(null); setIdCheck(null); setDraft(d => ({ ...INITIAL, email: d.email })); setStep(0); setHandoff(null); setExpired(false); setFile(null); selectedRef.current = false; setPassword(''); setConfirmation(''); setAgree(false); setCode(''); setMessage('Upload your institutional ID again, then verify your email and license.');
   });
   const submit = () => act(async () => {
-    if (!session || status?.license?.status !== 'pending_review' || file) throw new Error('Check the current license photo first.');
-    const result = await api<{ user: { accountStatus: string } }>('/register', { headers: { 'X-Registration-Key': session.key }, json: { session_id: session.id, password, password_confirmation: confirmation, agree, license_fields: licenseFields } });
+    if (!session || !status?.vehicle || status?.license?.status !== 'pending_review' || file) throw new Error('Check the current license photo first.');
+    const result = await api<{ user: { accountStatus: string } }>('/register', { headers: { 'X-Registration-Key': session.key }, json: { session_id: session.id, password, password_confirmation: confirmation, agree, workflow_version: 'unified-v1', license_revision: status?.license_revision, license_fields: licenseFields } });
     setPendingAccount(result.user.accountStatus === 'pending');
     setPassword(''); setConfirmation(''); setHandoff(null); setFile(null); setDone(true);
+  });
+
+  const [restoringDraft,setRestoringDraft]=useState(true),[restoreError,setRestoreError]=useState(''),[resumeAttempt,setResumeAttempt]=useState(0);
+  useEffect(() => {
+    let current = true;
+    const restore = async () => {
+      setRestoringDraft(true);setRestoreError('');
+      try {
+        const raw = await SecureStore.getItemAsync('pass-registration-draft-v2'); if (!raw || !current) return;
+        const saved = JSON.parse(raw);
+        if (typeof saved.id !== 'string' || typeof saved.key !== 'string' || saved.key.length !== 64) return;
+        const result = await api<{data: Status}>(`/registration/sessions/${saved.id}`, {headers: {'X-Registration-Key': saved.key}});
+        if (!current) return;
+        if (result.data.completed) { void SecureStore.deleteItemAsync('pass-registration-draft-v2').catch(() => {}); return; }
+        setSession(saved); setStatus(result.data); setDraft(p => ({...p, ...result.data.draft_fields}));
+        setLicenseEdits(result.data.confirmed_license_fields ?? {});
+        setStep(result.data.vehicle ? 4 : result.data.confirmed_license_fields ? 3 : result.data.email_verified ? 2 : 1);
+        setMessage('Your saved registration was restored. Review the details before submitting.');
+      } catch (e) { if(current) { if(e instanceof ApiError && [404,410].includes(e.status)) { void SecureStore.deleteItemAsync('pass-registration-draft-v2').catch(() => {}); } else setRestoreError('Your saved draft could not be loaded. Retry before starting again.'); } }
+      finally {if(current)setRestoringDraft(false);}
+    };
+    void restore(); return () => {current=false;};
+  }, [resumeAttempt]);
+  useEffect(() => { if (session && !done && !expired) { try { void SecureStore.setItemAsync('pass-registration-draft-v2', JSON.stringify(session)).catch(() => {}); } catch {} } }, [session, done, expired]);
+  useEffect(() => { if (done || expired) { try { void SecureStore.deleteItemAsync('pass-registration-draft-v2').catch(() => {}); } catch {} } }, [done, expired]);
+  useEffect(() => { if (status?.license_revision) setLicenseEdits(status.confirmed_license_fields ?? {}); }, [status?.license_revision]);
+  const saveLicenseDetails = () => act(async () => {
+    const result = await call<{data: Status}>('/license-details', {json: {...licenseFields, license_revision: status?.license_revision}});
+    setStatus(result.data); setStep(3); setMessage('License details saved. Add your vehicle and current OR/CR.');
   });
   const field = (key: keyof Draft, label: string, placeholder = '', keyboardType: React.ComponentProps<typeof Field>['keyboardType'] = 'default') => <Field key={key} label={label} accessibilityLabel={label} placeholder={placeholder} value={draft[key]} onChangeText={value => setDraft(d => ({ ...d, [key]: value }))} error={(errors['identity.' + key] ?? errors[key])?.[0]} keyboardType={keyboardType} autoCapitalize={key === 'email' ? 'none' : 'words'} autoCorrect={false} editable={!busy} />;
   const licenseFields: Record<string, string> = Object.fromEntries(Object.keys(LABELS).map(key => [key, licenseEdits[key] ?? status?.license?.fields[key] ?? '']));
   const working = busy || !!status?.license_processing, license = status?.license, canContinue = license?.status === 'pending_review' && !file && !working && !expired && Object.values(licenseFields).every(value => value.trim());
   const details = () => <View style={{ gap: 12, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}><T s={13} c={C.slate600}>OCR suggestions are editable. Admin will compare these details with your license photo.</T>{Object.entries(LABELS).map(([key, label]) => key.endsWith('date') ? <DateTimeField key={key} label={label} value={licenseFields[key]} disabled={working} onChange={value => setLicenseEdits(previous => ({ ...previous, [key]: value }))}/> : <Field key={key} label={label} accessibilityLabel={label} value={licenseFields[key]} editable={!working} onChangeText={value => setLicenseEdits(previous => ({ ...previous, [key]: value }))} error={errors['license_fields.' + key]?.[0]}/>)}</View>;
 
-  if (done || status?.completed) return <View style={{ gap: 18 }}><T s={22} w="head" c={C.navy}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Registration pending review' : 'Your PASS account is ready'}</T><T s={14} c={C.slate600}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Admin will review your documents before activation. Sign in to check the status.' : 'Your institutional ID, email and license checks passed. You can now sign in.'}</T><Btn label="Go to sign in" onPress={onBackToLogin} /></View>;
+  if(restoringDraft)return <T s={14}>Checking saved registration…</T>;
+  if(restoreError)return <View style={{gap:14}}><ErrorBox>{restoreError}</ErrorBox><Btn label="Retry saved registration" onPress={()=>setResumeAttempt(v=>v+1)}/><Btn label="Start a new draft" onPress={()=>{try{void SecureStore.deleteItemAsync('pass-registration-draft-v2').catch(() => {});}catch{}setRestoreError('');}} bg={C.blue50} color={C.royal}/></View>;
+  if (done || status?.completed) return <View style={{ gap: 18 }}><T s={22} w="head" c={C.navy}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Registration pending review' : 'Your PASS account is ready'}</T><T s={14} c={C.slate600}>{pendingAccount || status?.school_id_status === 'pending_review' || license?.status === 'pending_review' ? 'Your complete application receives one review. Sign in to follow its status; parking access starts after approval and RFID issuance.' : 'Your application is saved. Sign in to track its review and any requested corrections.'}</T><Btn label="Go to sign in" onPress={onBackToLogin} /></View>;
   return <View style={{ gap: 16 }}>
     <View style={{ flexDirection: 'row', gap: 6 }}>{REGISTRATION_STEPS.map((label, i) => <View key={label} style={{ flex: 1 }}><View style={{ height: 5, borderRadius: 4, marginBottom: 6, backgroundColor: i <= step ? C.royal : C.slate200 }} /><T s={10} w={i === step ? 'bold' : 'regular'} c={i === step ? C.royal : C.slate500}>{i + 1}. {label}</T></View>)}</View>
     {!!error && <ErrorBox>{error}</ErrorBox>}
@@ -179,9 +212,10 @@ export default function RegistrationForm({ onBackToLogin, onExit }: { onBackToLo
       {handoff && <View style={{ gap: 12, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}><T s={13} c={C.slate600}>Scan using the camera on your other device. The photo will return to this registration.</T><View style={{ alignSelf: 'center', padding: 8, backgroundColor: C.white }}><QRCode value={handoff.url} size={190} /></View><T s={12} c={C.slate500}>{Date.parse(handoff.expires) > now ? `Expires in ${Math.ceil((Date.parse(handoff.expires) - now) / 60000)} minute(s).` : 'The link expired. Generate a new one.'}</T>{/https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:|\/)/i.test(API_URL) && <T s={12} c={C.red500}>This server address works only on this device. Use your laptop’s Wi-Fi IP in EXPO_PUBLIC_API_URL for a phone link.</T>}<Btn label="Share temporary link" onPress={() => act(async () => { await Share.share({ message: handoff.url }); })} disabled={busy} /><Btn label="Cancel phone link" bg={C.blue50} color={C.royal} disabled={busy} onPress={() => act(async () => { await call('/handoff', { method: 'DELETE' }); setHandoff(null); })} /></View>}
       {license && <View accessibilityLiveRegion="polite" style={{ gap: 10, borderWidth: 1, borderColor: license.status === 'passed' ? C.green200 : C.slate200, borderRadius: 12, padding: 14 }}><T s={16} w="bold" c={C.navy}>{license.status === 'passed' ? 'License checks passed' : license.status === 'blocked' ? 'Registration blocked' : license.status === 'unavailable' ? 'Reader unavailable' : license.status === 'pending_review' ? 'License awaiting Admin review' : 'Retake your photo'}</T><T s={13} c={C.slate600}>{license.message}</T>{license.reasons.map(r => <T s={12} c={C.slate600} key={r}>{r}</T>)}{details()}</View>}
       <T s={11} c={C.slate500}>JPG or PNG · up to 5 MB. Correct any unreadable or misread fields before submitting. Admin verifies the original documents before approval.</T>
-      <Btn label="Review & create account" disabled={!canContinue} onPress={() => { setStep(3); setMessage(''); }} />
+      <Btn label="Continue to vehicle & OR/CR" disabled={!canContinue} onPress={saveLicenseDetails} />
     </View>}
-    {step === 3 && <View style={{ gap: 14 }}><T s={18} w="bold" c={C.navy}>Review your submitted details</T><View style={{ gap: 10, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}>{Object.entries(ID_LABELS).map(([key, label]) => <View key={key}><T s={12} c={C.slate500}>{label} · from institutional ID</T><T s={15} c={C.navy}>{draft[key as keyof Draft] || 'Not provided'}</T></View>)}</View><T s={13} c={C.slate600}>{draft.email} · verified</T>{details()}<T s={11} c={C.slate500}>Review your corrected details. Admin must verify the uploaded documents before approval.</T><Field accessibilityLabel="Choose password" label="Choose password" secureTextEntry value={password} onChangeText={setPassword} autoComplete="new-password" editable={!busy} /><Field accessibilityLabel="Confirm password" label="Confirm password" secureTextEntry value={confirmation} onChangeText={setConfirmation} autoComplete="new-password" editable={!busy} /><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agree }} disabled={busy} onPress={() => setAgree(v => !v)} style={{ padding: 12, borderWidth: 1, borderColor: agree ? C.royal : C.slate200, borderRadius: 12 }}><T s={13} c={C.slate600}>{agree ? '✓ ' : '○ '}I confirm these are my details and license, and agree to their use for PASS registration and parking access checks.</T></Pressable><Btn label="Create my account" onPress={submit} loading={busy} disabled={!canContinue || !agree || password.length < 8 || password !== confirmation} /><Btn label="Retake license photo" onPress={() => setStep(2)} bg={C.blue50} color={C.royal} disabled={busy} /></View>}
+    {step === 3 && session && <RegistrationVehicleForm session={session} initial={status?.vehicle ?? undefined} types={status?.vehicle_types} onKeepSaved={status?.vehicle ? () => setStep(4) : undefined} onBack={() => setStep(2)} onSaved={data => { setStatus(data); setStep(4); }} />}
+    {step === 4 && <View style={{ gap: 14 }}><T s={18} w="bold" c={C.navy}>Review your submitted details</T><View style={{ gap: 10, padding: 16, backgroundColor: C.slate50, borderRadius: 12 }}>{Object.entries(ID_LABELS).map(([key, label]) => <View key={key}><T s={12} c={C.slate500}>{label} · from institutional ID</T><T s={15} c={C.navy}>{draft[key as keyof Draft] || 'Not provided'}</T></View>)}</View><T s={13} c={C.slate600}>{draft.email} · verified</T><T s={13}>Vehicle: {status?.vehicle?.plate_number} · Registration valid until {status?.vehicle?.registration_valid_until}</T><Btn label="Edit vehicle and OR/CR" onPress={() => setStep(3)} bg={C.blue50} color={C.royal}/>{details()}<T s={11} c={C.slate500}>Review your corrected details. Admin must verify the uploaded documents before approval.</T><Field accessibilityLabel="Choose password" label="Choose password" secureTextEntry value={password} onChangeText={setPassword} autoComplete="new-password" editable={!busy} /><Field accessibilityLabel="Confirm password" label="Confirm password" secureTextEntry value={confirmation} onChangeText={setConfirmation} autoComplete="new-password" editable={!busy} /><Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agree }} disabled={busy} onPress={() => setAgree(v => !v)} style={{ padding: 12, borderWidth: 1, borderColor: agree ? C.royal : C.slate200, borderRadius: 12 }}><T s={13} c={C.slate600}>{agree ? '✓ ' : '○ '}I confirm these are my details and license, and agree to their use for PASS registration and parking access checks.</T></Pressable><Btn label="Submit registration" onPress={submit} loading={busy} disabled={!canContinue || !agree || password.length < 8 || password !== confirmation} /><Btn label="Retake license photo" onPress={() => setStep(2)} bg={C.blue50} color={C.royal} disabled={busy} /></View>}
     {session && <Btn label="Change ID / restart verification" bg={C.slate50} color={C.slate600} onPress={restart} disabled={busy || !!status?.license_processing} />}
     </>}
     <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}><Pressable onPress={onBackToLogin} disabled={busy}><T s={13} c={C.royal}>Back to sign in</T></Pressable>{onExit && <Pressable onPress={onExit} disabled={busy}><T s={13} c={C.slate500}>Exit</T></Pressable>}</View>

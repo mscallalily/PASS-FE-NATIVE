@@ -6,7 +6,7 @@ Native mobile app for **PASS – Parking Access and Space Management System** (D
 It recreates the mobile experience from the original prototype (`frontend/src/pages/MobileApp.tsx`) with
 React Native components. **No WebView and no web build** – every screen is native.
 
-- Expo SDK 57 · React Native 0.86 · TypeScript
+- Expo SDK 58 · React Native 0.88 · TypeScript
 - Fonts: Inter (body) and Poppins (headings), as in the original
 - Icons: `lucide-react-native` (same icon set the original used)
 - Auth/registration talk to the existing **Laravel + Sanctum** backend (`/api/login`, `/api/me`, `/api/logout`, `/api/register`)
@@ -15,13 +15,15 @@ React Native components. **No WebView and no web build** – every screen is nat
 ## Run it
 
 ```bash
-cd frontend
+cd PASS-FE-NATIVE
 npm ci
 npx expo start
 ```
 
 Scan the QR code with **Expo Go** (Android/iOS), or press `a` (Android emulator) / `i` (iOS simulator).
-Use the existing `EXPO_PUBLIC_API_URL` configuration. The `.env` files have not been modified by this update.
+Configure `EXPO_PUBLIC_API_URL` before starting Metro or producing a release bundle. The local configuration used for this audit points to the shared HTTPS staging API.
+For the shared staging system, use `EXPO_PUBLIC_API_URL=https://pass-be.edu-nexus.org`.
+The client accepts either the origin or a value ending in `/api` and adds the API prefix once.
 
 ### Pointing the app at the API
 
@@ -98,6 +100,8 @@ npx tsc --noEmit
 
 ## Notes
 
-- Dates/times are typed as `YYYY-MM-DD` / `HH:MM` (the original used browser date pickers).
-- Uploads accept JPG, PNG or PDF up to 5 MB (same rules as the web form and the API).
+- Date/time controls store `YYYY-MM-DD` / `HH:MM`; displayed record timestamps use Philippine Time.
+- Institutional ID, registration license, CR and optional OR images accept JPG/PNG up to 5 MB. License renewal also supports PDF, matching the backend.
 - Android/iOS permissions for camera and photo library are declared in `app.json`.
+
+See [the native audit and release checklist](docs/native-audit-2026-12-01.md) for foreground syncing, pending-account license correction, validation and device-test limits.

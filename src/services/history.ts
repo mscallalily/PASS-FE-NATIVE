@@ -20,10 +20,10 @@ interface ParkingHistoryResponse {
 }
 
 export async function getParkingHistory(
-  token: string,
+  token: string, signal?: AbortSignal,
 ): Promise<ParkingHistoryItem[]> {
   const response = await api<ParkingHistoryResponse>('/parking/history', {
-    token,
+    token, signal,
   });
 
   if (!Array.isArray(response.data)) {

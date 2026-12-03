@@ -21,7 +21,7 @@ function main() {
     try { run(); checks++; }
     catch (error) { throw new Error(label + ': ' + error.message); }
   }
-  check('reviewed Expo patch', () => assert.equal(expo.version, '58.0.22'));
+  check('reviewed Expo patch', () => assert.equal(expo.version, '58.1.1'));
   for (const section of ['dependencies', 'devDependencies']) {
     check('root lock matches ' + section, () => assert.deepEqual(lock.packages[''][section], project[section]));
     for (const [name, range] of Object.entries(project[section] || {})) {

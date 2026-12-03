@@ -1,3 +1,4 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import DateTimeField from '../components/DateTimeField';
 import { campusDateKey } from '../services/datetime';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -114,6 +115,7 @@ export default function VisitorManagementScreen({ back }: {
         void load();
         return () => requestRef.current?.abort();
     }, [load]);
+    useForegroundRefresh(async () => { if (!loading && !lock.current) await load(); }, { enabled: !!token && allowed && !busy && !selected && !showForm });
     const edit = (key: keyof VisitorDraft, value: string) => setDraft(previous => ({
         ...previous, [key]: value
     }));

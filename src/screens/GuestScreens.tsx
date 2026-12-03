@@ -1,6 +1,7 @@
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import DateTimeField from '../components/DateTimeField';
 import { formatCampusDateTime } from '../services/datetime';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { api, ApiError } from '../api/client';
@@ -35,25 +36,30 @@ export function GuestHomeScreen({ user, onNavigate }: { user: MobileUser; onNavi
   const [visits, setVisits] = useState<GuestVisit[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!!token);
+  const requestRef = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    requestRef.current?.abort();
     if (!token) return;
+    const request = new AbortController(); requestRef.current = request;
     setLoading(true); setError('');
     try {
       const [vehicle, requests, passes, visits] = await Promise.all([
-        api<{ data: GuestVehicle[] }>('/guest/vehicles', { token }),
-        api<{ data: GuestRequest[] }>('/guest/requests', { token }),
-        api<{ data: GuestPass[] }>('/guest/passes', { token }),
-        api<{ data: GuestVisit[] }>('/guest/visits', { token }),
+        api<{ data: GuestVehicle[] }>('/guest/vehicles', { token, signal: request.signal }),
+        api<{ data: GuestRequest[] }>('/guest/requests', { token, signal: request.signal }),
+        api<{ data: GuestPass[] }>('/guest/passes', { token, signal: request.signal }),
+        api<{ data: GuestVisit[] }>('/guest/visits', { token, signal: request.signal }),
       ]);
+      if (request.signal.aborted) return;
       setLatest(requests.data ?? []);
       setVisits(visits.data ?? []);
       setCounts({ vehicles: vehicle.data?.length ?? 0, requests: requests.data?.filter(r => (r.display_status ?? r.request_status) === 'pending' && !r.window_ended).length ?? 0,
         passes: passes.data?.filter(pass => ['active', 'scheduled'].includes(pass.status)).length ?? 0, visits: visits.data?.length ?? 0 });
-    } catch (e) { setError(safeError(e)); }
-    finally { setLoading(false); }
+    } catch (e) { if (!request.signal.aborted) setError(safeError(e)); }
+    finally { if (!request.signal.aborted) setLoading(false); }
   }, [token]);
-  useEffect(() => { void load(); }, [load]);
-  return <Frame bottomPad={100}><View style={{ padding: 20, gap: 14 }}>
+  useEffect(() => { void load(); return () => requestRef.current?.abort(); }, [load]);
+  useForegroundRefresh(async () => { if (!loading) await load(); }, { enabled: !!token });
+  return <Frame bottomPad={100} refreshing={loading} onRefresh={() => void load()}><View style={{ padding: 20, gap: 14 }}>
     <T s={24} w="head" c={C.navy}>Guest Dashboard</T><T s={13} c={C.slate500}>Welcome, {user.name}. Your parking request must be approved before a visitor QR pass is issued.</T>
     {!token && <Card bg={C.amber50}><T s={15} w="bold" c={C.navy}>Browsing only</T><T s={13}>Sign in with your verified guest account to submit visitor requests and view passes. Browsing cannot grant access.</T></Card>}
     {loading && <ActivityIndicator color={C.royal} />}
@@ -108,22 +114,27 @@ export function GuestRequestPortal() {
     ]);
   };
 
+  const requestRef = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    requestRef.current?.abort();
     if (!token) return;
+    const request = new AbortController(); requestRef.current = request;
     setLoading(true); setError('');
     try {
       const [vehicleResponse, requestResponse] = await Promise.all([
-        api<{ data: GuestVehicle[]; vehicle_types: VehicleType[] }>('/guest/vehicles', { token }),
-        api<{ data: GuestRequest[] }>('/guest/requests', { token }),
+        api<{ data: GuestVehicle[]; vehicle_types: VehicleType[] }>('/guest/vehicles', { token, signal: request.signal }),
+        api<{ data: GuestRequest[] }>('/guest/requests', { token, signal: request.signal }),
       ]);
+      if (request.signal.aborted) return;
       setVehicles(vehicleResponse.data ?? []);
       setTypes(vehicleResponse.vehicle_types ?? []);
       setRequests(requestResponse.data ?? []);
-      if ((vehicleResponse.data ?? []).length === 1) setForm(previous => ({ ...previous, vehicle_id: String(vehicleResponse.data[0].vehicle_id) }));
-    } catch (e) { setError(safeError(e)); }
-    finally { setLoading(false); }
+      if ((vehicleResponse.data ?? []).length === 1) setForm(previous => previous.vehicle_id ? previous : ({ ...previous, vehicle_id: String(vehicleResponse.data[0].vehicle_id) }));
+    } catch (e) { if (!request.signal.aborted) setError(safeError(e)); }
+    finally { if (!request.signal.aborted) setLoading(false); }
   }, [token]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); return () => requestRef.current?.abort(); }, [load]);
+  useForegroundRefresh(async () => { if (!loading) await load(); }, { enabled: !!token && !busy && !creatingVehicle });
 
   const addVehicle = async () => {
     if (!token || busy) return;
@@ -168,11 +179,11 @@ export function GuestRequestPortal() {
     finally { setBusy(false); }
   };
 
-  if (!token) return <Frame bottomPad={96}><View style={{ padding: 20, gap: 12 }}>
+  if (!token) return <Frame bottomPad={96} refreshing={loading} onRefresh={() => void load()}><View style={{ padding: 20, gap: 12 }}>
     <T s={22} w="head" c={C.navy}>Visitor Parking Request</T><Card><T s={15} w="bold">Visitor registration requires verification</T><T s={13}>A browsing-only guest cannot submit a request or receive a QR pass. Create a guest account, verify your email and sign in.</T></Card>
   </View></Frame>;
 
-  return <Frame bottomPad={96}><View style={{ padding: 20, gap: 13 }}>
+  return <Frame bottomPad={96} refreshing={loading} onRefresh={() => void load()}><View style={{ padding: 20, gap: 13 }}>
     <T s={22} w="head" c={C.navy}>Visitor Parking Request</T>
     <T s={13} c={C.slate500}>Register the vehicle first, then request tomorrow or a later visit. Only PASS staff can approve it.</T>
     {loading && <ActivityIndicator color={C.royal} />}
@@ -225,15 +236,19 @@ export function GuestPassPortal({ user }: { user: MobileUser }) {
   const [passes, setPasses] = useState<GuestPass[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(!!token);
+  const requestRef = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
+    requestRef.current?.abort();
     if (!token) return;
+    const request = new AbortController(); requestRef.current = request;
     setLoading(true); setError('');
-    try { const result = await api<{ data: GuestPass[] }>('/guest/passes', { token }); setPasses(result.data ?? []); }
-    catch (e) { setError(safeError(e)); }
-    finally { setLoading(false); }
+    try { const result = await api<{ data: GuestPass[] }>('/guest/passes', { token, signal: request.signal }); if (request.signal.aborted) return; setPasses(result.data ?? []); }
+    catch (e) { if (!request.signal.aborted) setError(safeError(e)); }
+    finally { if (!request.signal.aborted) setLoading(false); }
   }, [token]);
-  useEffect(() => { void load(); }, [load]);
-  return <Frame bottomPad={96}><View style={{ padding: 20, gap: 13 }}>
+  useEffect(() => { void load(); return () => requestRef.current?.abort(); }, [load]);
+  useForegroundRefresh(async () => { if (!loading) await load(); }, { enabled: !!token });
+  return <Frame bottomPad={96} refreshing={loading} onRefresh={() => void load()}><View style={{ padding: 20, gap: 13 }}>
     <T s={23} w="head" c={C.navy}>My Visitor QR Passes</T>
     {!token && <Card><T s={15} w="bold">Visitor QR passes</T><T s={13}>Browsing as a guest does not issue a pass. Sign in with your verified guest account and wait for PASS staff approval.</T></Card>}
     {loading && <ActivityIndicator color={C.royal} />}

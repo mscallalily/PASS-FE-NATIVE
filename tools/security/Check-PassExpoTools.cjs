@@ -11,8 +11,8 @@ function main(){
   const configPath=cliReq.resolve('@expo/config/package.json'),config=JSON.parse(fs.readFileSync(configPath,'utf8'));
   const configRoot=path.dirname(configPath),cliRoot=path.dirname(cliPath);
   let checks=0;const check=(_name,run)=>{run();checks++;};
-  check('reviewed CLI installed',()=>assert.equal(cli.version,'58.1.18'));
-  check('reviewed config installed',()=>assert.equal(config.version,'58.0.10'));
+  check('reviewed CLI installed',()=>assert.equal(cli.version,'58.1.23'));
+  check('reviewed config installed',()=>assert.equal(config.version,'58.0.13'));
   const manifest=req(path.join(path.dirname(req.resolve('expo/package.json')),'bundledNativeModules.json'));
   const semver=req('semver'),project=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
   for(const name of Object.keys(project.dependencies||{}).filter(name=>manifest[name]))check('local SDK range '+name,()=>{
@@ -26,7 +26,7 @@ function main(){
   check('no Zod lock entries remain',()=>assert.equal(Object.keys(lock.packages).some(n=>/(?:^|\/)node_modules\/zod$/.test(n)),false));
   check('config no longer declares deepmerge',()=>assert.equal(config.dependencies?.deepmerge,undefined));
   check('Expo and signing consumers retain the reviewed Forge',()=>{
-    for(const consumer of [cliReq,createRequire(req.resolve('@expo/code-signing-certificates/package.json'))])assert.equal(consumer('node-forge/package.json').version,'1.4.2');
+    for(const consumer of [cliReq,createRequire(req.resolve('@expo/code-signing-certificates/package.json'))])assert.equal(consumer('node-forge/package.json').version,'1.4.4');
   });
   const {mergeConfig}=req(path.join(configRoot,'build/mergeConfig.js'));
   const {serializeAndEvaluate,serializeSkippingMods}=req(path.join(configRoot,'build/Serialize.js'));

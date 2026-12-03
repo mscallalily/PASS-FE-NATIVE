@@ -1,3 +1,5 @@
+import RegistrationWorkspace from '../components/RegistrationWorkspace';
+import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 /** Role-specific PASS mobile workspaces. Actions use the existing Laravel API. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Pressable, View } from 'react-native';
@@ -228,9 +230,9 @@ function Summary({ token }: {
         const listener = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
         return () => { active = false; controller.abort(); clearInterval(timer); listener.remove(); };
     }, [token, revision]);
-    const order = ['total_users', 'pending_approvals', 'total_vehicles', 'pending_vehicle_authorizations', 'total_rfid_tags', 'assigned_rfid_tags', 'available_rfid_tags', 'entries', 'exits'];
+    const order = ['pending_registration_applications', 'total_users', 'pending_approvals', 'total_vehicles', 'pending_vehicle_authorizations', 'total_rfid_tags', 'assigned_rfid_tags', 'available_rfid_tags', 'entries', 'exits'];
     const labels: Record<string, string> = {
-        total_users: 'Registered users', pending_approvals: 'Pending accounts', total_vehicles: 'Registered vehicles', pending_vehicle_authorizations: 'Pending vehicles', total_rfid_tags: 'RFID tags', assigned_rfid_tags: 'Assigned tags', available_rfid_tags: 'Available tags', entries: 'Entries today', exits: 'Exits today'
+        pending_registration_applications: 'Registration reviews', total_users: 'Registered users', pending_approvals: 'Pending accounts', total_vehicles: 'Registered vehicles', pending_vehicle_authorizations: 'Pending vehicles', total_rfid_tags: 'RFID tags', assigned_rfid_tags: 'Assigned tags', available_rfid_tags: 'Available tags', entries: 'Entries today', exits: 'Exits today'
     };
     return <View style={{
         gap: 10
@@ -383,7 +385,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
     const [incident, setIncident] = useState({
         violation_code: '', plate_number: '', slot_code: '', description: ''
     });
-    const refresh = useCallback(async () => {
+    const refresh = useCallback(async (silent = false) => {
         requestRef.current?.abort();
         if (!token || !spec?.endpoint || !canAccessModule(user?.role ?? null, module) || ['slots', 'visitors', 'rfid', 'access-events', 'vehicle-releases', 'rfid-inventory', 'records'].includes(module)) {
             setLoading(false);
@@ -393,7 +395,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
         requestRef.current = request;
         setLoading(true);
         setError('');
-        if (bounded) setRows([]);
+        if (bounded && !silent) setRows([]);
         try {
             const path = bounded ? listPath(spec.endpoint, listPage, { search: searchApplied, ...(statusFilter !== 'all' ? { status: statusFilter } : {}) }) : spec.endpoint;
             const result = await api<any>(path, {
@@ -425,6 +427,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
         setPlate(''); setCode('');
     }, [module, token, user?.role]);
     useEffect(() => { void refresh(); return () => requestRef.current?.abort(); }, [refresh]);
+    useForegroundRefresh(async () => { if (!actionLock.current && !loading) await refresh(true); }, { enabled: !!token && !busy && ['users','authorizations','licenses-review','transactions','violations','my-vehicles'].includes(module) });
     useEffect(() => {
         if (module === 'violations' && token)
             api<any>('/violation-types', {
@@ -526,7 +529,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
       {module === 'licenses-review' && <View style={{
                 gap: 8, marginTop: 8
             }}>
-        {r.has_file && <PrivateDocumentPreview path={`/licenses/${id}/file`} label="driver's license" onInspected={ready => setInspectedLicenses(previous => previous[id] === ready ? previous : {
+        {r.has_file && <PrivateDocumentPreview path={`/licenses/${id}/file`} revision={r.submitted_at ?? r.checked_at ?? ''} label="driver's license" onInspected={ready => setInspectedLicenses(previous => previous[id] === ready ? previous : {
                 ...previous, [id]: ready
             })}/>}
         <T s={12} c={C.slate500}>Automatic check: {r.verification_status ?? 'Unknown'} · Source: {r.verification_source ?? '—'}</T>
@@ -592,6 +595,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
     <View style={{
         padding: 16, gap: 12
     }}>
+      {module === 'users' && isAdmin(user?.role ?? null) && <RegistrationWorkspace/>}
       {module === 'users' && <Card style={{
             gap: 11
         }}>

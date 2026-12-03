@@ -5,10 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { T } from './ui';
 import { C } from '../theme';
 /** Authenticated evidence remains in memory; it is never saved to the gallery. */
-export default function PrivateDocumentPreview({ path, label, onInspected }: {
+export default function PrivateDocumentPreview({ path, label, onInspected, revision = '' }: {
     path: string;
     label: string;
     onInspected?: (ready: boolean) => void;
+    revision?: string | number;
 }) {
     const { token } = useAuth();
     const [open, setOpen] = useState(false), [image, setImage] = useState<{
@@ -18,7 +19,7 @@ export default function PrivateDocumentPreview({ path, label, onInspected }: {
     } | null>(null), [error, setError] = useState(''), [loading, setLoading] = useState(false);
     const callback = useRef(onInspected);
     callback.current = onInspected;
-    const version = useRef(0), resource = `${token ?? ''}|${path}`, currentResource = useRef(resource);
+    const version = useRef(0), resource = `${token ?? ''}|${path}|${revision}`, currentResource = useRef(resource);
     currentResource.current = resource;
     useEffect(() => {
         const current = ++version.current;
@@ -108,7 +109,7 @@ export default function PrivateDocumentPreview({ path, label, onInspected }: {
             abort.abort();
             callback.current?.(false);
         };
-    }, [open, path, token]);
+    }, [open, path, token, revision]);
     return <View style={{
         gap: 8
     }}><Pressable accessibilityRole="button" accessibilityLabel={`${open ? 'Close' : 'Inspect'} ${label}`} onPress={() => setOpen(v => !v)} style={{

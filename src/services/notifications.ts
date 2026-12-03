@@ -24,7 +24,7 @@ export interface NotificationResponse {
 }
 
 export const notificationApi = {
-  list: (token: string) => api<NotificationResponse>('/notifications', { token }),
+  list: (token: string, signal?: AbortSignal) => api<NotificationResponse>('/notifications', { token, signal }),
   count: (token: string) => api<{ unread_count: number }>('/notifications/unread-count', { token }),
   read: (token: string, id: number) => api(`/notifications/${id}/read`, { token, method: 'PATCH' }),
   readAll: (token: string) => api('/notifications/read-all', { token, method: 'POST' }),
@@ -79,6 +79,8 @@ export function notificationDestination(n: PassNotification, role: MobileRole): 
   const payloadScreen = typeof n.payload?.screen === 'string' ? n.payload.screen.toLowerCase() : '';
   const regular = ['student', 'faculty', 'employee'].includes(role ?? '');
 
+  if (type.startsWith('renewal_vehicle_') && regular) return {screen:'vehicles',label:'Renew vehicle registration'};
+  if ((type === 'registration_application' || type.startsWith('renewal_') || /registrationapplication/.test(related)) && regular) return {screen:'license', label:'Registration and renewals'};
   // A violation/access alert takes priority even if an unrelated payload or stale
   // related_type still names a license. Never deep-link a student to staff-only data.
   if (/violation/.test(`${type} ${related}`) && canAccessModule(role, 'violations'))

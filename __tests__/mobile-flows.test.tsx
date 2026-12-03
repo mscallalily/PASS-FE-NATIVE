@@ -65,6 +65,7 @@ jest.mock('../src/components/PrivateDocumentPreview', () => ({
         return <Pressable accessibilityLabel={`Load ${label}`} onPress={() => onInspected?.(true)}><Text>Private evidence: {label}</Text></Pressable>;
     }
 }));
+jest.mock('../src/components/DateTimeField',()=>({__esModule:true,default:({label,value,onChange}:any)=>require('react').createElement(require('react-native').TextInput,{accessibilityLabel:label,value,onChangeText:onChange})}));
 const previous = global.FormData;
 beforeAll(() => {
     global.FormData = installFormDataPatch(NativeFormData);
@@ -88,6 +89,7 @@ const row = {
 };
 beforeEach(() => {
     jest.clearAllMocks();
+    (api as jest.Mock).mockReset();
     mockRegisterButton.onPress = null;
     mockAccount.user.role = 'student';
     jest.spyOn(Alert, 'alert').mockImplementation(() => {
@@ -136,6 +138,9 @@ async function fillVehicle() {
 
     await fireEvent.press(screen.getByLabelText('Upload Certificate of Registration (CR)'));
     await screen.findByText('CR check ready');
+    await fireEvent.press(screen.getByLabelText('Upload Current Official Receipt (OR)'));
+    await fireEvent.changeText(screen.getByLabelText('Registration valid from'),'2026-01-01');
+    await fireEvent.changeText(screen.getByLabelText('Registration valid until'),'2030-12-31');
 }
 describe('vehicle registration and correction', () => {
     it('sends the autofilled CR once on two quick submit taps', async () => {
@@ -159,7 +164,8 @@ describe('vehicle registration and correction', () => {
             expect(requests).toHaveLength(1);
             expect(screen.getByRole('button', { name: 'Register vehicle' })).toBeDisabled();
             const body = requests[0][1].form;
-            expect(body.has('or_document')).toBe(false);
+            expect(body.has('or_document')).toBe(true);
+            expect(body.get('registration_valid_until')).toBe('2030-12-31');
             expect(body.get('cr_document').name).toBe('card.png');
             expect(body.get('plate_number')).toBe('ABC1234');
         } finally {
@@ -198,6 +204,9 @@ describe('vehicle registration and correction', () => {
 
         await fireEvent.press(screen.getByLabelText('Upload Certificate of Registration (CR)'));
         await screen.findByText('CR check ready');
+    await fireEvent.press(screen.getByLabelText('Upload Current Official Receipt (OR)'));
+    await fireEvent.changeText(screen.getByLabelText('Registration valid from'),'2026-01-01');
+    await fireEvent.changeText(screen.getByLabelText('Registration valid until'),'2030-12-31');
         await fireEvent.press(screen.getByText('Submit corrected CR'));
         await waitFor(() => expect(api).toHaveBeenCalledWith('/vehicles/9/resubmit', expect.objectContaining({
             method: 'POST', form: expect.anything()

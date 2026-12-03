@@ -1,5 +1,5 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as SecureStore from 'expo-secure-store';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
@@ -156,6 +156,37 @@ describe('recoverable saved sessions and account isolation', () => {
         });
         expect(auth.user).toBeNull();
         expect(mockSaved).toBeNull();
+    });
+    it('permits the server-designated pending license correction flow without activating the account', async () => {
+        mockSaved = 'pending-license';
+        let license: ReturnType<typeof useLicense>;
+        function LicenseProbe() { license = useLicense(); return <Probe/>; }
+        (fetch as jest.Mock).mockImplementation((url: string) => Promise.resolve(json(url.endsWith('/licenses/mine') ? {
+            data: { license_id: 10, verification_status: 'needs_correction', can_resubmit: true, license_number: 'N01-23-456789' }
+        } : { user: { ...user(), accountStatus: 'pending', approvalStep: 'license_correction' } })));
+        await render(<AuthProvider><LicenseProvider><LicenseProbe/></LicenseProvider></AuthProvider>);
+        await waitFor(() => expect(license?.submission?.license_id).toBe(10));
+        expect(auth.user?.approvalStep).toBe('license_correction');
+        expect(auth.user?.accountStatus).toBe('pending');
+        expect(license!.submission?.can_resubmit).toBe(true);
+    });
+    it('refreshes a pending account to active after Admin approval while the app remains open', async () => {
+        const previous = AppState.currentState;
+        AppState.currentState = 'active';
+        jest.useFakeTimers();
+        mockSaved = 'waiting-for-approval';
+        let approved = false;
+        (fetch as jest.Mock).mockImplementation(async () => json({ user: {
+            ...user(), accountStatus: approved ? 'active' : 'pending', approvalStep: approved ? null : 'institutional_id'
+        } }));
+        const view = await render(<AuthProvider><Probe/></AuthProvider>);
+        try {
+            await waitFor(() => expect(auth.user?.accountStatus).toBe('pending'));
+            approved = true;
+            await act(async () => { await jest.advanceTimersByTimeAsync(15001); });
+            expect(auth.user?.accountStatus).toBe('active');
+            expect(auth.user?.role).toBe('student');
+        } finally { await view.unmount(); AppState.currentState = previous; jest.useRealTimers(); }
     });
     it('does not request protected license data for a pending applicant', async () => {
         mockSaved = 'pending';
