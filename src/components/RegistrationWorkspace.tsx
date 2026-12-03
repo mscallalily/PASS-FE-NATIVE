@@ -1,3 +1,4 @@
+import DocumentAssistancePanel, { type AssistanceReport } from "./DocumentAssistancePanel"
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { Alert, View } from "react-native"
 import { useAuth } from "../context/AuthContext"
@@ -24,6 +25,7 @@ type Application = {
   parking_eligible: boolean
   parking_blockers: string[]
   findings: string[]
+  document_assistance?: AssistanceReport
   identity: {
     name: string
     first_name: string
@@ -416,6 +418,7 @@ export default function RegistrationWorkspace() {
             {own.license.expiry_date} · Vehicle registration valid until{" "}
             {own.vehicle.registration_valid_until}
           </T>
+          <DocumentAssistancePanel key={own.id + "|" + own.revision} report={own.document_assistance} />
           {own.parking_blockers.map((b, i) => (
             <T key={i} s={12} c={C.amber800}>
               {b}
@@ -499,7 +502,8 @@ export default function RegistrationWorkspace() {
               color={C.royal}
             />
           )}
-          {selected.findings.map((f, i) => (
+          <DocumentAssistancePanel key={selected.id + "|" + selected.revision} report={selected.document_assistance} />
+          {(!selected.document_assistance ? selected.findings : selected.findings.filter(f => f.startsWith("Confirm authorized"))).map((f, i) => (
             <T key={i} s={12} c={C.amber800}>
               {f}
             </T>

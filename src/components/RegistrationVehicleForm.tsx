@@ -1,3 +1,4 @@
+import DocumentAssistancePanel, { type AssistanceReport } from "./DocumentAssistancePanel"
 import React, { useEffect, useRef, useState } from "react"
 import { View } from "react-native"
 import { api } from "../api/client"
@@ -64,6 +65,7 @@ export default function RegistrationVehicleForm({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [note, setNote] = useState("")
+  const [previews, setPreviews] = useState<Record<string, AssistanceReport>>({})
   const generation = useRef(0),
     alive = useRef(true),
     writeLock = useRef(false)
@@ -74,52 +76,37 @@ export default function RegistrationVehicleForm({
       generation.current++
     }
   }, [])
-  const chooseCr = async (file: PickedFile | null) => {
-    setCr(file)
+  const readDocument = async (kind: "cr" | "or", file: PickedFile | null) => {
     const version = ++generation.current
-    if (!file || !session) return
+    setPreviews(previous => {const next = {...previous}; delete next[kind]; return next})
+    setNote("")
+    if (!file) {setBusy(false); return}
     setBusy(true)
     setError("")
     try {
       const form = new FormData()
-      form.append("document_type", "vehicle_cr")
+      form.append("document_type", "vehicle_" + kind)
       form.append("document", toUploadFile(file))
-      const result = await api<any>(
-        `/registration/sessions/${session.id}/vehicle-autofill`,
-        {
-          form,
-          headers: { "X-Registration-Key": session.key },
-          timeoutMs: 110000,
-        },
-      )
-      if (version !== generation.current) return
-      const read = result.data?.fields ?? result.fields ?? {}
-      setFields((previous) => ({
-        ...previous,
-        ...Object.fromEntries(
-          [
-            "plate_number",
-            "make",
-            "model",
-            "color",
-            "year_model",
-            "vehicle_type",
-          ]
-            .filter((k) => read[k])
-            .map((k) => [k, String(read[k])]),
-        ),
-      }))
-      setNote(
-        "Check the suggested details. Enter the registration coverage from your current OR/registration evidence.",
-      )
+      const result = await api<any>(session ? "/registration/sessions/" + session.id + "/vehicle-autofill" : "/documents/autofill", {form, token: session ? undefined : (token ?? undefined), headers: session ? {"X-Registration-Key": session.key} : undefined, timeoutMs: 110000})
+      if (!alive.current || version !== generation.current) return
+      const data = result.data ?? result
+      const read = data.fields ?? {}
+      if (kind === "cr") setFields(previous => ({...previous, ...Object.fromEntries(
+        ["plate_number", "make", "model", "color", "year_model", "vehicle_type"].filter(k => !String(previous[k as keyof RegistrationVehicleFields] ?? "").trim() && read[k]).map(k => [k, String(read[k])])
+      )}))
+      if (data.document_assistance) setPreviews(previous => ({...previous, [kind]: data.document_assistance}))
+      setNote([data.message, ...(data.issues ?? []), ...Object.values(data.notes ?? {})].filter(Boolean).join(" ") || "Check the suggestions against the original. Your entered details are retained.")
     } catch {
-      if (version === generation.current)
-        setNote(
-          "Autofill is unavailable. Enter the details for consolidated document review.",
-        )
+      if (alive.current && version === generation.current) setNote("The reader is unavailable. Keep your entered details and original photos for Admin review.")
     } finally {
-      if (version === generation.current) setBusy(false)
+      if (alive.current && version === generation.current) setBusy(false)
     }
+  }
+  const chooseCr = (file: PickedFile | null) => {setCr(file); void readDocument("cr", file)}
+  const assistance = {version: "ocr-assistance-v1", advisory_only: true, documents: ["cr", "or"].flatMap(kind => previews[kind]?.documents ?? [])}
+  const useSuggestion = (field: string, value: string, kind: string) => {
+    if (busy || !["plate_number", "make", "model", "color", "year_model", "registration_valid_until"].includes(field) || (field === "registration_valid_until" && kind !== "or")) return
+    setFields(previous => ({...previous, [field]: value}))
   }
   const save = async () => {
     if (busy || writeLock.current || (!cr && !retainCr) || !or) return
@@ -203,11 +190,13 @@ export default function RegistrationVehicleForm({
       <FileUpload
         label="Current Official Receipt (OR)"
         file={or}
-        onChange={setOr}
+        onChange={file => {setOr(file); setNote(""); setPreviews(previous => {const next = {...previous}; delete next.or; return next})}}
         onError={setError}
         imagesOnly
         disabled={busy}
       />
+      {!!or && <Btn label="Read OR suggestions" onPress={() => void readDocument("or", or)} disabled={busy} bg={C.blue50} color={C.royal} />}
+      <DocumentAssistancePanel report={assistance} claims={{cr: fields, or: fields}} onUse={useSuggestion} />
       {!!note && (
         <T s={12} c={C.slate600}>
           {note}
