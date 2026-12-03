@@ -13,6 +13,8 @@ export interface MobileUser {
     dept?: string;
     accountStatus?: string;
     emailVerified?: boolean;
+    hasUnifiedRegistration?: boolean;
+    canConsolidateRegistration?: boolean;
     registrationCategory?: string;
     schoolIdCheckStatus?: string;
     approvalStep?: 'email' | 'license_correction' | 'license_processing' | 'license_retry' | 'license_review' | 'institutional_id' | 'account_review' | null;
@@ -58,7 +60,7 @@ function toUser(u: any): MobileUser {
         id: String(u.id), name: u.name, email: u.email, role, idNum: u.idNum, dept: u.dept,
         accountStatus: u.accountStatus, emailVerified: u.emailVerified, registrationCategory: u.registrationCategory,
         schoolIdCheckStatus: u.schoolIdCheckStatus, yearLevel: u.yearLevel, section: u.section,
-        approvalStep: u.approvalStep ?? null, accountSetup: u.accountSetup ?? null
+        hasUnifiedRegistration: u.hasUnifiedRegistration === true, canConsolidateRegistration: u.canConsolidateRegistration === true, approvalStep: u.approvalStep ?? null, accountSetup: u.accountSetup ?? null
     };
 }
 // Match Laravel's login policy: existing privileged accounts can sign in

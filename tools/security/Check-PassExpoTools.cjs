@@ -11,7 +11,7 @@ function main(){
   const configPath=cliReq.resolve('@expo/config/package.json'),config=JSON.parse(fs.readFileSync(configPath,'utf8'));
   const configRoot=path.dirname(configPath),cliRoot=path.dirname(cliPath);
   let checks=0;const check=(_name,run)=>{run();checks++;};
-  check('reviewed CLI installed',()=>assert.equal(cli.version,'58.1.22'));
+  check('reviewed CLI installed',()=>assert.equal(cli.version,'58.1.23'));
   check('reviewed config installed',()=>assert.equal(config.version,'58.0.13'));
   const manifest=req(path.join(path.dirname(req.resolve('expo/package.json')),'bundledNativeModules.json'));
   const semver=req('semver'),project=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));

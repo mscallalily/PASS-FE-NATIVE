@@ -13,8 +13,13 @@ jest.mock('expo-image-picker', () => ({
 jest.mock('expo-document-picker', () => ({}));
 jest.mock('react-native-qrcode-svg', () => () => null);
 jest.mock('../src/api/upload', () => ({ toUploadFile: () => new (require('buffer').Blob)(['synthetic'], { type: 'image/jpeg' }) }));
+jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(async()=>null), setItemAsync: jest.fn(async()=>{}), deleteItemAsync: jest.fn(async()=>{}) }));
+jest.mock('../src/components/RegistrationVehicleForm', () => {
+  const React=require('react'), {Pressable,Text}=require('react-native');
+  return ({session,onSaved}:any)=>React.createElement(Pressable,{onPress:async()=>{const r=await require('../src/api/client').api('/registration/sessions/'+session.id+'/vehicle',{headers:{'X-Registration-Key':session.key},json:{}});onSaved(r.data);}},React.createElement(Text,null,'Save vehicle and continue'));
+});
 const response = (data: unknown, status = 200) => ({ ok: status < 400, status, json: async () => data });
-beforeEach(() => { (global as any).fetch = jest.fn(); });
+beforeEach(() => { jest.clearAllMocks(); require('expo-secure-store').getItemAsync.mockReset().mockResolvedValue(null); (global as any).fetch = jest.fn(); });
 
 describe('Editable ID and license registration with Admin review', () => {
   it('keeps office aliases out of the college picker while retaining a real college', async () => {
@@ -29,8 +34,8 @@ describe('Editable ID and license registration with Admin review', () => {
     expect(screen.getByText('Engineering')).toBeTruthy();
     for (const department of departments.slice(1)) expect(screen.queryByText(department.department_name)).toBeNull();
   });
-  it('uses the same ID-first four steps as the website', () => {
-    expect(REGISTRATION_STEPS).toEqual(['Institutional ID', 'Verify email', 'Driver’s license', 'Review & create']);
+  it('uses the same five consolidated registration steps as the website', () => {
+    expect(REGISTRATION_STEPS).toEqual(['Institutional ID', 'Verify email', 'Driver’s license', 'Vehicle & OR/CR', 'Review & submit']);
   });
   it('requires an exact institutional email before starting any registration request', async () => {
     (global.fetch as jest.Mock).mockResolvedValue(response({ data: [] }));
@@ -59,13 +64,15 @@ describe('Editable ID and license registration with Admin review', () => {
     await waitFor(() => expect(screen.getByText(/Departments could not be loaded/)).toBeTruthy());
   });
   it.each(['pending_review', 'retake', 'blocked'])('uses the backend license status %s without bypassing staff review', async (licenseStatus) => {
-    const status = { email_verified: false, completed: false, expires_at: '2030-01-01T00:00:00Z', license_processing: false, license: null };
+    const status = { license_revision: '11111111-1111-4111-8111-111111111111', email_verified: false, completed: false, expires_at: '2030-01-01T00:00:00Z', license_processing: false, license: null };
     const license = { status: licenseStatus, message: 'License check completed.', fields: { full_name: 'DELA CRUZ, MARIA ELENA SANTOS', birth_date: '2000-04-18', expiry_date: '2030-04-18', license_number: 'N01-23-456789' }, reasons: [] };
     (global.fetch as jest.Mock).mockImplementation((url: string) => Promise.resolve(response(
       url.endsWith('/departments') ? { data: [{ department_id: 1, department_code: 'COE', department_name: 'Engineering' }] } :
       url.endsWith('/registration/institutional-id') ? { data: { status: 'passed', message: 'ID read.', fields: { first_name: 'MARIA ELENA', last_name: 'DELA CRUZ', middle_initial: 'S.', suffix: '', user_code: '2026-01234' }, profile_fields: {}, receipt: 'signed-receipt' } } :
       url.endsWith('/registration/sessions') ? { session_id: 'synthetic-session', owner_key: 'owner-secret', data: status, message: 'Code sent.' } :
       url.endsWith('/verify') ? { data: { ...status, email_verified: true }, message: 'Email verified.' } :
+      url.endsWith('/license-details') ? {data:{...status,email_verified:true,license,confirmed_license_fields:license.fields}} :
+      url.endsWith('/vehicle') ? {data:{...status,email_verified:true,license,vehicle:{plate_number:'ABC 1234',registration_valid_until:'2030-12-31'}}} :
       url.endsWith('/license') ? { data: { ...status, email_verified: true, license } } :
       { message: 'Registration submitted for staff review.', user: { accountStatus: 'pending' } },
     )));
@@ -91,16 +98,18 @@ describe('Editable ID and license registration with Admin review', () => {
     expect(screen.getByDisplayValue('N01-23-456789')).toBeTruthy();
     await fireEvent.changeText(screen.getByDisplayValue('N01-23-456789'), 'N01-23-456780');
     if (licenseStatus !== 'pending_review') {
-      expect(screen.getByText('Review & create account')).toBeDisabled();
+      expect(screen.getByText('Continue to vehicle & OR/CR')).toBeDisabled();
       expect((global.fetch as jest.Mock).mock.calls.some(c => c[0].endsWith('/register'))).toBe(false);
       return;
     }
     expect(screen.getByText('License awaiting Admin review')).toBeTruthy();
-    await fireEvent.press(screen.getByText('Review & create account'));
+    await fireEvent.press(screen.getByText('Continue to vehicle & OR/CR'));
+    expect(screen.queryByLabelText('Choose password')).toBeNull();
+    await fireEvent.press(screen.getByText('Save vehicle and continue'));
     await fireEvent.changeText(screen.getByLabelText('Choose password'),'safe-password');
     await fireEvent.changeText(screen.getByLabelText('Confirm password'),'safe-password');
     await fireEvent.press(screen.getByRole('checkbox'));
-    await fireEvent.press(screen.getByText('Create my account'));
+    await fireEvent.press(screen.getByText('Submit registration'));
     await waitFor(() => expect(screen.getByText('Registration pending review')).toBeTruthy());
     const started=(global.fetch as jest.Mock).mock.calls.find(c => c[0].endsWith('/registration/sessions'));
     expect(started[1].body).toBeInstanceOf(FormData);
@@ -110,7 +119,7 @@ describe('Editable ID and license registration with Admin review', () => {
     expect(started[1].body.get('birth_date')).toBeNull();
     const call=(global.fetch as jest.Mock).mock.calls.find(c => c[0].endsWith('/register'));
     expect(call[1].headers['X-Registration-Key']).toBe('owner-secret');
-    expect(JSON.parse(call[1].body)).toEqual({ session_id: 'synthetic-session', password: 'safe-password', password_confirmation: 'safe-password', agree: true, license_fields: {...license.fields, license_number: 'N01-23-456780'} });
+    expect(JSON.parse(call[1].body)).toEqual({ session_id: 'synthetic-session', password: 'safe-password', password_confirmation: 'safe-password', agree: true, workflow_version: 'unified-v1', license_revision: '11111111-1111-4111-8111-111111111111', license_fields: {...license.fields, license_number: 'N01-23-456780'} });
   });
 });
 
@@ -142,4 +151,28 @@ describe('email code verification', () => {
     await expect(api('/register', { json: {} })).rejects.toMatchObject({ status: 422, errors: { user_code: ['Already in use.'] } });
     expect(new ApiError('problem', 409).status).toBe(409);
   });
+});
+
+
+test('restores the same saved draft without retaining a password or restarting uploads',async()=>{
+  const saved={id:'11111111-1111-4111-8111-111111111111',key:'a'.repeat(64)};
+  require('expo-secure-store').getItemAsync.mockResolvedValueOnce(JSON.stringify(saved));
+  const fields={full_name:'MARIA DELA CRUZ',license_number:'N01-23-456789',birth_date:'2000-04-18',expiry_date:'2030-04-18'};
+  (global.fetch as jest.Mock).mockImplementation(async(url:string)=>response(url.endsWith('/departments')?{data:[]}:{data:{email_verified:true,completed:false,expires_at:'2030-01-01T00:00:00Z',license_processing:false,license_revision:saved.id,license:{status:'pending_review',fields,reasons:[]},confirmed_license_fields:fields,vehicle:{plate_number:'ABC1234',registration_valid_until:'2030-12-31'},draft_fields:{email:'maria@dyci.edu.ph',first_name:'MARIA',last_name:'DELA CRUZ'}}}));
+  await render(<RegistrationForm onBackToLogin={()=>{}}/>);await screen.findByText('Review your submitted details');
+  expect(screen.getByLabelText('Choose password')).toHaveProp('value','');
+  expect(screen.queryByText('Take ID photo')).toBeNull();
+  const stored=require('expo-secure-store').setItemAsync.mock.calls;
+  expect(stored.some(([,value]:string[])=>value===JSON.stringify(saved))).toBe(true);
+});
+
+test('an offline saved draft offers retry instead of silently restarting registration',async()=>{
+  const saved={id:'11111111-1111-4111-8111-111111111111',key:'a'.repeat(64)};
+  require('expo-secure-store').getItemAsync.mockResolvedValue(JSON.stringify(saved));
+  (global.fetch as jest.Mock).mockImplementation(async(url:string)=>{if(url.endsWith('/departments'))return response({data:[]});throw new Error('offline');});
+  await render(<RegistrationForm onBackToLogin={()=>{}}/>);await screen.findByText('Retry saved registration');
+  expect(screen.queryByLabelText('Institutional email')).toBeNull();
+  (global.fetch as jest.Mock).mockResolvedValue(response({data:{email_verified:true,completed:false,expires_at:'2030-01-01T00:00:00Z',license_processing:false,license:null}}));
+  await fireEvent.press(screen.getByText('Retry saved registration'));await screen.findByText('Take photo');
+  expect((global.fetch as jest.Mock).mock.calls.filter(([url])=>url.endsWith('/registration/sessions'))).toHaveLength(0);
 });

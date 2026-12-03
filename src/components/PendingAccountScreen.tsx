@@ -1,3 +1,4 @@
+import CompleteRegistration from './CompleteRegistration';
 import React, { useEffect, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { ShieldCheck } from 'lucide-react-native';
@@ -26,7 +27,7 @@ export default function PendingAccountScreen() {
   if (!user) return null;
   const step = user.approvalStep ?? 'account_review';
   if (licenseOpen && step.startsWith('license_')) return <LicenseScreen user={user} onBack={() => setLicenseOpen(false)} />;
-  const message = MESSAGES[step] ?? MESSAGES.account_review;
+  const message = user.canConsolidateRegistration ? { title: 'Complete your registration', description: 'Add your vehicle and OR/CR to your saved documents for one consolidated review.' } : MESSAGES[step] ?? MESSAGES.account_review;
   const check = async () => {
     if (checking) return;
     setChecking(true); setError('');
@@ -42,6 +43,7 @@ export default function PendingAccountScreen() {
         <T s={14} style={{ textAlign: 'center', lineHeight: 21 }}>Welcome, {user.name}. {message.description}</T>
         <T s={12} c={C.slate500} style={{ textAlign: 'center' }}>Status updates automatically while PASS is open. You can also pull down to refresh.</T>
         {!!error && <T accessibilityRole="alert" s={13} c={C.red600}>{error}</T>}
+        {user.canConsolidateRegistration && <CompleteRegistration/>}
         <View style={{ alignSelf: 'stretch', gap: 10 }}>
           {step.startsWith('license_') && <Btn label={step === 'license_correction' ? 'Correct license submission' : 'View license submission'} onPress={() => setLicenseOpen(true)}/>}
           <Btn label="Check approval status" loading={checking} onPress={() => void check()} bg={C.blue50} color={C.royal}/>

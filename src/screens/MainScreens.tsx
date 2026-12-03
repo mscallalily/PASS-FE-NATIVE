@@ -1,3 +1,4 @@
+import RegistrationWorkspace from '../components/RegistrationWorkspace';
 import { formatCampusDateTime } from '../services/datetime';
 import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 import { useParkingSnapshot } from '../hooks/useParkingSnapshot';
@@ -206,6 +207,7 @@ export function HomeScreen({ user, onNavigate, unreadCount = 0 }: { user: Mobile
       </NavyHeader>
 
       <View style={{ paddingHorizontal: 16, marginTop: -20, gap: 12 }}>
+        {user.hasUnifiedRegistration && <RegistrationWorkspace/>}
         {!!homeStatus.error && <Card bg={C.amber50}><T accessibilityRole="alert" s={13} c={C.amber800}>{homeStatus.error}</T></Card>}
         <View style={{ flexDirection: 'row', gap: 12 }}>
           {quick.map(a => (

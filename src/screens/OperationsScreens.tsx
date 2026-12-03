@@ -1,3 +1,4 @@
+import RegistrationWorkspace from '../components/RegistrationWorkspace';
 import { useForegroundRefresh } from '../hooks/useForegroundRefresh';
 /** Role-specific PASS mobile workspaces. Actions use the existing Laravel API. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -229,9 +230,9 @@ function Summary({ token }: {
         const listener = AppState.addEventListener('change', state => { if (state === 'active') void load(); });
         return () => { active = false; controller.abort(); clearInterval(timer); listener.remove(); };
     }, [token, revision]);
-    const order = ['total_users', 'pending_approvals', 'total_vehicles', 'pending_vehicle_authorizations', 'total_rfid_tags', 'assigned_rfid_tags', 'available_rfid_tags', 'entries', 'exits'];
+    const order = ['pending_registration_applications', 'total_users', 'pending_approvals', 'total_vehicles', 'pending_vehicle_authorizations', 'total_rfid_tags', 'assigned_rfid_tags', 'available_rfid_tags', 'entries', 'exits'];
     const labels: Record<string, string> = {
-        total_users: 'Registered users', pending_approvals: 'Pending accounts', total_vehicles: 'Registered vehicles', pending_vehicle_authorizations: 'Pending vehicles', total_rfid_tags: 'RFID tags', assigned_rfid_tags: 'Assigned tags', available_rfid_tags: 'Available tags', entries: 'Entries today', exits: 'Exits today'
+        pending_registration_applications: 'Registration reviews', total_users: 'Registered users', pending_approvals: 'Pending accounts', total_vehicles: 'Registered vehicles', pending_vehicle_authorizations: 'Pending vehicles', total_rfid_tags: 'RFID tags', assigned_rfid_tags: 'Assigned tags', available_rfid_tags: 'Available tags', entries: 'Entries today', exits: 'Exits today'
     };
     return <View style={{
         gap: 10
@@ -594,6 +595,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
     <View style={{
         padding: 16, gap: 12
     }}>
+      {module === 'users' && isAdmin(user?.role ?? null) && <RegistrationWorkspace/>}
       {module === 'users' && <Card style={{
             gap: 11
         }}>
