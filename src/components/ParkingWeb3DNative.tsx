@@ -541,7 +541,7 @@ export default function ParkingWeb3DNative({data,area,selectedId,onSelect,onGate
   }),[height]);
   return <View style={{borderWidth:1,borderColor:C.slate200,borderRadius:16,overflow:'hidden',backgroundColor:'#E6EDF5'}}>
     <View style={{width:'100%',height,backgroundColor:'#E6EDF5'}} onLayout={e=>setWidth(e.nativeEvent.layout.width)} {...responder.panHandlers}>
-      <Native3DErrorBoundary fallback={<View style={{padding:15}}><T s={12} c={C.red700}>This device could not create the native 3D graphics context. Try restarting Expo Go; the 2D plan remains available.</T></View>}>
+      <Native3DErrorBoundary fallback={<View style={{padding:15}}><T s={12} c={C.red700}>3D view could not start on this device. Select Plan View to continue using parking.</T></View>}>
         <Canvas key="pass-web-three" camera={{fov:FOV,near:4,far:6000,position:[350,700,500]}} shadows="percentage" frameloop="demand" gl={{antialias:true}}>
           <PerspectiveRig pose={pose}/>
           <SiteMesh data={data} area={area} selectedId={selectedId} onSelect={onSelect} onGate={onGate}/>

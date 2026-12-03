@@ -11,7 +11,7 @@ import { C } from '../theme';
 import { NavyHeader } from './shared';
 import { canOperateSlots, hasRecordedHold, slotColors, WEB_BAY_COUNTS, type MapSlot, type ParkingMapData, type Point } from '../services/parkingMap';
 import { ParkingPlanNative, ParkingScene3DNative, project3D } from '../components/ParkingSceneNative';
-import ParkingWeb3DNative from '../components/ParkingWeb3DNative';
+import Parking3DLoader from '../components/Parking3DLoader';
 import { useParkingSnapshot } from '../hooks/useParkingSnapshot';
 import { useGateNotice } from '../hooks/useGateNotice';
 import GateNoticePanel from '../components/GateNoticePanel';
@@ -130,7 +130,7 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
   const { token, user } = useAuth();
   const { data, fresh, loading, error, refresh: load } = useParkingSnapshot({ token, role: user?.role ?? null, privileged: true });
   const { state: gateNotice, begin, approved, failed, finish } = useGateNotice();
-  const [mode, setMode] = useState<DisplayMode>('3d');
+  const [mode, setMode] = useState<DisplayMode>('plan');
   const [area, setArea] = useState<Area>('ALL');
   const [selectedId, setSelectedId] = useState<number|null>(null);
   const [reason,setReason] = useState('');
@@ -149,7 +149,7 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
-    setSelectedId(null); setTransactions([]); setReason(''); setObserved(''); setOtherTxn('');
+    setMode('plan'); setSelectedId(null); setTransactions([]); setReason(''); setObserved(''); setOtherTxn('');
     setMessage(''); setGateResult(''); setGateValue(''); setShowGate(false); setBusy(false);
   }, [account]);
   const selected = data?.slots.find(s => s.slot_id === selectedId) ?? null;
@@ -230,7 +230,7 @@ export default function ParkingMapScreen({ back }: { back?: () => void }) {
             {([{color:'#22C55E',label:'Available'},{color:'#EF4444',label:'Occupied'},{color:'#9CA3AF',label:'Maintenance / disabled'},{color:'#F59E0B',label:showDiagnostics?'Sensor unavailable':'Unavailable'}] as const).map(e=><View key={e.label} style={{flexDirection:'row',gap:5,alignItems:'center'}}><View style={{width:12,height:12,borderRadius:3,backgroundColor:e.color}}/><T s={11} c={C.slate600}>{e.label}</T></View>)}
           </View>
           {mode==='3d'
-            ? <ParkingWeb3DNative data={data} area={area} selectedId={selectedId} onSelect={s=>setSelectedId(s.slot_id)}
+            ? <Parking3DLoader onFallback={() => setMode('plan')} data={data} area={area} selectedId={selectedId} onSelect={s=>setSelectedId(s.slot_id)}
                 onGate={() => canMutate ? setShowGate(true) : Alert.alert('Main entrance / exit', 'Gate operations require an authorized parking or security account.')}/>
             : <NativeLayout data={data} mode="plan" area={area} selected={selectedId} onSelect={s=>setSelectedId(s.slot_id)}
                 onGate={() => canMutate ? setShowGate(true) : Alert.alert('Main entrance / exit', 'Gate operations require an authorized parking or security account.')}/>}

@@ -1,3 +1,4 @@
+import RfidAuditPanel from '../components/RfidAuditPanel';
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { Btn, Card, Field, Frame, T } from '../components/ui';
@@ -98,6 +99,7 @@ function RfidInventoryWorkspace({ back }: {
         <View style={{ padding: 16, gap: 16 }}>
             <Btn label="Back to workspace" bg={C.blue50} color={C.royal} onPress={back}/>
             <AdminNotice error={active ? undefined : action.error} message={action.message}/>
+            <RfidAuditPanel/>
             {read.data && <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>{(['available', 'assigned', 'issued', 'pending_vehicles'] as const).map(key => <Card key={key} style={{ width: '47%', flexGrow: 1, gap: 5 }}><T s={24} w="bold" c={C.navy}>{read.data!.summary[key] ?? 0}</T><T s={12}>{key === 'pending_vehicles' ? 'Waiting for a sticker' : INVENTORY_LABELS[key]}</T></Card>)}</View>}
             <Card style={{ gap: 12 }}><T s={17} w="bold" c={C.navy}>Register a physical sticker</T>
                 <AdminTabs options={[{ label: 'Enter UID', value: 'manual' }, { label: 'External reader', value: 'reader' }]} value={source} onChange={value => { setSource(value); setUid(''); setInputError(''); }} disabled={action.busy}/>

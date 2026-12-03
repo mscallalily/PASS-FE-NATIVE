@@ -59,7 +59,7 @@ Old clients are not silently granted parking access. They retain the legacy pend
 
 2. Verify public `/api/registration/options` reports `workflow_version: unified-v1` and required ID, license, OR and CR. Confirm the Laravel scheduler is running (`schedule:run` from the host scheduler or the project's existing scheduler service).
 3. Deploy the matching web commit and refresh the browser.
-4. Native app version is **1.1.0**. Build with `npx eas-cli@latest build --platform android --profile preview --clear-cache`, reuse existing signing credentials, and install the new APK. No new APK or OTA deployment is produced merely by pushing source. Expo Go can load the updated source after the backend is deployed.
+4. Native app version is **1.1.1**. Build with `npx eas-cli@latest build --platform android --profile preview --clear-cache`, reuse existing signing credentials, and install the new APK. No new APK or OTA deployment is produced merely by pushing source. Expo Go can load the updated source after the backend is deployed.
 
 ## Acceptance boundary
 
