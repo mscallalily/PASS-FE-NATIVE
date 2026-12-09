@@ -1,3 +1,4 @@
+import DocumentUpdates from '../components/DocumentUpdates';
 import RegistrationWorkspace from '../components/RegistrationWorkspace';
 import React, { useEffect, useState } from 'react';
 import DateTimeField from '../components/DateTimeField';
@@ -59,7 +60,7 @@ export function ProfileScreen({ user, onLogout, onNavigate }: { user: MobileUser
           { label: 'Notifications', description: 'View request status and updates', icon: ic(Bell), onPress: () => onNavigate('notifications') },
           ]
       : [
-          { label: user.hasUnifiedRegistration ? 'Registration & Renewals' : "Driver's License", description: `Verification: ${LICENSE_STATUS_LABEL[licenseStatus]}`, icon: ic(IdCard), onPress: () => onNavigate('license') },
+          { label: 'My documents', description: `Verification: ${LICENSE_STATUS_LABEL[licenseStatus]}`, icon: ic(IdCard), onPress: () => onNavigate('license') },
           { label: 'My Vehicles & RFID Requests', description: 'Review vehicle registration and RFID request information', icon: ic(Car), onPress: () => onNavigate('vehicles') },
           { label: 'Emergency Vehicle Release', description: 'Authorize a substitute driver for one parked vehicle exit', icon: ic(ShieldCheck), onPress: () => onNavigate('release') },
           { label: 'Notifications', description: 'View parking updates and alerts', icon: ic(Bell), onPress: () => onNavigate('notifications') },
@@ -84,7 +85,7 @@ export function ProfileScreen({ user, onLogout, onNavigate }: { user: MobileUser
       </NavyHeader>
       <View style={{ paddingHorizontal: 20, marginTop: -16, gap: 12, paddingBottom: 20 }}>
         <Card style={{gap:6}}><T s={15} w="semibold" c={C.navy}>Account information</T><T s={13}>Role: {roleLabel}</T><T s={13}>Email: {user.email || 'Not provided'}</T>{!!user.idNum && <T s={13}>Campus ID: {user.idNum}</T>}{!!user.dept && <T s={13}>Department: {user.dept}</T>}</Card>
-        {user.hasUnifiedRegistration && <RegistrationWorkspace/>}
+        {user.hasUnifiedRegistration && user.accountStatus === 'pending' && <RegistrationWorkspace/>}
         <AccountProfilePanel onPasswordChanged={onLogout} />
         <View style={{ backgroundColor: C.white, borderRadius: 16, borderWidth: 1, borderColor: C.blue100, overflow: 'hidden' }}>
           {items.map((item, i) => (
@@ -116,7 +117,10 @@ export function VehicleScreen() {
 /* ------------------------------------------------------------------ Driver's license */
 
 export function LicenseScreen(props: { user: MobileUser; onBack: () => void }) {
-  return props.user.hasUnifiedRegistration ? <Frame bottomPad={32}><View style={{padding:16,gap:14}}><Btn label="Back to profile" onPress={props.onBack} bg={C.blue50} color={C.royal}/><RegistrationWorkspace/></View></Frame> : <LegacyLicenseScreen {...props}/>;
+  return <Frame bottomPad={96}><View style={{ padding: 16, gap: 14 }}>
+    <Btn label="Back to profile" onPress={props.onBack} bg={C.blue50} color={C.royal}/>
+    <DocumentUpdates/>
+  </View></Frame>;
 }
 
 function LegacyLicenseScreen({ user, onBack }: { user: MobileUser; onBack: () => void }) {

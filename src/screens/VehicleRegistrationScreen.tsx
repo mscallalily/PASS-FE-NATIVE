@@ -203,7 +203,7 @@ export default function VehicleRegistrationScreen() {
   <View style={{
         padding: 20, gap: 14
     }}>
-    {user?.hasUnifiedRegistration && <RegistrationWorkspace/>}
+    {user?.hasUnifiedRegistration && user.accountStatus === 'pending' && <RegistrationWorkspace/>}
     {!licenseEligible && <Card bg={C.amber50}><T s={13}>A verified, unexpired driver’s license is required before registering a vehicle. Check your license status first.</T></Card>}
     {!!error && <Card border={C.red200} bg={C.red50}><T s={13} c={C.red700} accessibilityRole="alert">{error}</T></Card>}{!!notice && <Card bg={C.blue50}><T s={13} c={C.navy} accessibilityLiveRegion="polite">{notice}</T></Card>}
     <Btn label="Refresh vehicles" icon={<RefreshCw color={C.white} size={16}/>} py={11} disabled={loading || busy} onPress={() => {
@@ -228,7 +228,7 @@ export default function VehicleRegistrationScreen() {
         {!vehicle.selectedForUse && <Btn label="Use this vehicle" py={10} disabled={!eligible || busy} onPress={() => {
                 void select(vehicle);
             }}/>}
-        {!vehicle.consolidatedApplicationId && approved && <Btn label="Renew OR/CR" onPress={()=>setRenewing(vehicle)} disabled={busy||!!vehicle.switchLocked} bg={C.blue50} color={C.royal}/>}
+        {approved && <Btn label="Update OR/CR" onPress={()=>setRenewing(vehicle)} disabled={busy||!!vehicle.switchLocked} bg={C.blue50} color={C.royal}/>}
         {vehicle.canResubmit && <Btn label="Correct and resubmit CR" py={10} bg={C.blue50} color={C.royal} disabled={busy || !licenseEligible} onPress={() => {
                 reset();
                 setResubmittingId(id);

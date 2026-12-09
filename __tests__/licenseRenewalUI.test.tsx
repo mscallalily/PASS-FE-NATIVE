@@ -22,27 +22,27 @@ beforeEach(() => {
 const screen = () => render(<LicenseScreen user={{ role: 'student' } as any} onBack={() => {}} />);
 test('an expired approved license offers renewal using the server permission', async () => {
   const view = await screen();
-  expect(view.getByText('Renew license')).toBeTruthy();
-  expect(view.getByText('Status: Expired — renew your license')).toBeTruthy();
-  expect(view.getByText('Submit to PASS')).toBeTruthy();
+  expect(view.getByText('Update license')).toBeTruthy();
+  expect(view.getByText('Status: Expired — update your license')).toBeTruthy();
+  expect(view.getByText('Update license')).toBeTruthy();
 });
 test('server denial hides renewal even when the date has expired', async () => {
   mockLicense.submission.can_resubmit = false;
   const view = await screen();
-  expect(view.queryByText('Submit to PASS')).toBeNull();
+  expect(view.queryByText('Update license')).toBeNull();
 });
 test('a processing submission does not offer another upload', async () => {
   mockLicense.status = 'pending'; mockLicense.submission.verification_status = 'processing';
   delete mockLicense.submission.can_resubmit;
   const view = await screen();
-  expect(view.queryByText('Submit to PASS')).toBeNull();
+  expect(view.queryByText('Update license')).toBeNull();
 });
 test('loading and API failures do not expose a submission form based on stale state', async () => {
   mockLicense.loading = true;
   const view = await screen();
-  expect(view.queryByText('Submit to PASS')).toBeNull();
+  expect(view.queryByText('Update license')).toBeNull();
   mockLicense.loading = false; mockLicense.error = 'Unable to load license';
   await view.rerender(<LicenseScreen user={{ role: 'student' } as any} onBack={() => {}} />);
-  expect(view.queryByText('Submit to PASS')).toBeNull();
+  expect(view.queryByText('Update license')).toBeNull();
   expect(view.getByText('Unable to load license')).toBeTruthy();
 });
