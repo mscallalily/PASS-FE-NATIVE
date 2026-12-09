@@ -21,6 +21,6 @@ The final review compares currently edited claims; the saved tracker and reviewe
 
 `document_assistance` is an additive, advisory-only response field on owner-protected registration drafts and owner/Admin application payloads. Reports whitelist field comparisons and messages; they do not expose raw OCR bodies, storage paths or document bytes. Existing private-document access rules still apply.
 
-Deploy the backend and matching website, then build/install the updated APK using the existing preview profile. The application version remains 1.1.0 with the existing EAS build-number increment. This source change does not publish a website, APK or OTA update. The earlier unified-registration migrations must already be deployed; this addition requires no new migrations.
+Deploy the backend and matching website, then build/install the updated APK using the existing preview profile. The application version is 1.1.1 with the existing EAS build-number increment. This source change does not publish a website, APK or OTA update. The earlier unified-registration migrations must already be deployed; this addition requires no new migrations.
 
 Acceptance: upload unclear photos and confirm manual completion remains possible; replace CR and confirm typed fields are preserved; request an OR reading and explicitly choose a suggestion; compare a past OCR date with a corrected future claim; replace an institutional ID and verify old OCR disappears; open the same application on web/mobile and Admin review. Test the actual deployed website and APK before acceptance.

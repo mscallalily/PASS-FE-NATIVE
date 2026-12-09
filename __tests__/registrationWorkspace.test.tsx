@@ -99,18 +99,12 @@ test("an applicant sees one status tracker and no reviewer approval controls", a
   expect(screen.queryByText("Review complete application")).toBeNull()
 })
 
-test("renewal bundles both selected documents into one review package", async () => {
-  const current = { ...application(), status: "approved" }
-  ;(api as jest.Mock).mockImplementation(async () => ({data: current}))
+test("approved applicants use document replacement instead of the removed renewal request", async () => {
+  ;(api as jest.Mock).mockResolvedValue({data: {...application(), status: "approved"}})
   await render(<RegistrationWorkspace />)
-  await screen.findByText(/PASS-0000001/)
-  expect(screen.getByText("Start renewal package")).toBeDisabled()
-  await fireEvent.press(screen.getByText("Include: License"))
-  await fireEvent.press(screen.getByText("Include: OR/CR"))
-  await fireEvent.press(screen.getByText("Start renewal package"))
-  const calls = (api as jest.Mock).mock.calls.filter(([path]) => path.endsWith("/start-renewal"))
-  expect(calls).toHaveLength(1)
-  expect(calls[0][1].json).toEqual({revision: 4, sections: ["license", "vehicle"]})
+  expect(await screen.findByText(/Update an expired license from Profile/)).toBeTruthy()
+  expect(screen.queryByText("Start renewal package")).toBeNull()
+  expect((api as jest.Mock).mock.calls.some(([path]) => path.includes("start-renewal"))).toBe(false)
 })
 
 test("Admin must inspect four original documents and cannot submit duplicate decisions", async () => {

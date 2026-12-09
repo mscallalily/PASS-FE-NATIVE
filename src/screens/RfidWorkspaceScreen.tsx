@@ -1,3 +1,4 @@
+import StaffVehicleRecords from '../components/StaffVehicleRecords';
 import { isAdmin as isAdministrator } from '../permissions';
 /** Native parity for PASS web RFID Management: Access Records and RFID Credentials.
  * Hardware scans remain restricted to the registered reader service on the gate PC.
@@ -15,7 +16,7 @@ import { NavyHeader } from './shared';
 import { accessEventQuery, assignmentIssue, campusToday, DEFAULT_GATE_FILTERS, eligibleVehicles, manilaDateTime, type GateEvent, type GateFilters, type RfidCredential, type AssignableVehicle, type TodayGateSummary, type AccessMethod, type Direction, type AccessResult } from '../services/rfid';
 import { AdminPager } from '../components/AdminWorkspace';
 import { listMeta, listPath, type ListMeta } from '../services/listPage';
-type Tab = 'events' | 'credentials';
+type Tab = 'vehicles' | 'events' | 'credentials';
 const METHOD_LABEL: Record<AccessMethod, string> = {
     rfid: 'RFID', qr: 'Visitor QR', manual: 'Plate (staff override)'
 };
@@ -165,7 +166,7 @@ export default function RfidWorkspaceScreen({ back, initialTab = 'events' }: {
         ...filters, search: searchApplied
     }), [filters, searchApplied]);
     const load = useCallback(async (silent = false) => {
-        if (!token || !allowed)
+        if (!token || !allowed || tab === 'vehicles')
             return;
         readRequest.current?.abort(); const request = new AbortController(); readRequest.current = request;
         if (!silent)
@@ -356,10 +357,12 @@ export default function RfidWorkspaceScreen({ back, initialTab = 'events' }: {
         flexDirection: 'row', backgroundColor: C.white, borderWidth: 1, borderColor: C.blue100, borderRadius: 15, padding: 5, gap: 5
     }}>
         {([{
+            value: 'vehicles', label: 'Registered Vehicles'
+        }, {
             value: 'events', label: 'Access Records'
         }, {
             value: 'credentials', label: 'RFID Credentials'
-        }] as const).map(item => <Pressable key={item.value} accessibilityRole="tab" accessibilityState={{
+        }] as const).filter(item => item.value !== 'vehicles' || !isAdmin).map(item => <Pressable key={item.value} accessibilityRole="tab" accessibilityState={{
         selected: tab === item.value
     }} onPress={() => {
         setTab(item.value);
@@ -376,7 +379,7 @@ export default function RfidWorkspaceScreen({ back, initialTab = 'events' }: {
     }}><CheckCircle2 color={C.green700} size={18}/><T s={12} c={C.green700} style={{
         flex: 1
     }}>{success}</T></Card>}
-      {tab === 'events' ? <>
+      {tab === 'vehicles' ? <StaffVehicleRecords/> : tab === 'events' ? <>
         <View style={{
             gap: 9
         }}><T s={15} w="bold" c={C.navy}>Today's gate activity</T><View style={{

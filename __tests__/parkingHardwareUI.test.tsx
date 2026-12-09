@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import ParkingMapScreen from '../src/screens/ParkingMapScreen';
 import { HomeScreen } from '../src/screens/MainScreens';
 import { api } from '../src/api/client';
@@ -9,6 +9,8 @@ import { slotColors, type ParkingMapData } from '../src/services/parkingMap';
 import geometryFixture from './webMeasuredFixture.json';
 
 let mockRole = 'student';
+const mockThreeRender = jest.fn();
+let mockThreeFails = false;
 const mockGate = { state: { busy: false, pending: false, reviewing: false }, begin: jest.fn(), approved: jest.fn(), failed: jest.fn(), finish: jest.fn() };
 jest.mock('../src/context/AuthContext', () => ({ useAuth: () => ({ token: 'ui-token', user: { id: 1, name: 'Fixture User', role: mockRole } }) }));
 jest.mock('../src/context/LicenseContext', () => ({ useLicense: () => ({ status: 'not_submitted' }), LICENSE_STATUS_LABEL: { not_submitted: 'Not submitted' } }));
@@ -17,8 +19,8 @@ jest.mock('../src/hooks/useGateNotice', () => ({ useGateNotice: () => mockGate }
 jest.mock('../src/components/GateNoticePanel', () => { const React=require('react'), {Text}=require('react-native'); return () => React.createElement(Text,null,'Gate review notice'); });
 jest.mock('../src/components/ParkingWeb3DNative', () => {
   const React=require('react'), {Pressable,Text,View}=require('react-native');
-  return ({data,onSelect}: any) => React.createElement(View,null,
-    ...data.slots.map((s:any)=>React.createElement(Pressable,{key:s.slot_id,onPress:()=>onSelect(s),accessibilityRole:'button',accessibilityLabel:'Select '+s.slot_code},React.createElement(Text,null,s.slot_code))));
+  return {__esModule:true, default: ({data,onSelect}: any) => { mockThreeRender(); if (mockThreeFails) throw new Error('Synthetic graphics failure'); return React.createElement(View,null,
+    ...data.slots.map((s:any)=>React.createElement(Pressable,{key:s.slot_id,onPress:()=>onSelect(s),accessibilityRole:'button',accessibilityLabel:'Select '+s.slot_code},React.createElement(Text,null,s.slot_code)))); }};
 });
 jest.mock('../src/api/client', () => ({ api: jest.fn(), ApiError: class extends Error {} }));
 jest.mock('../src/services/history', () => ({ getParkingHistory: jest.fn(async () => []) }));
@@ -35,6 +37,7 @@ function fixture(): ParkingMapData {
 }
 function response(data=fixture(), fresh=true, error='') { return {data,fresh,error,loading:false,refresh:jest.fn(async()=>{})}; }
 beforeEach(() => {
+  mockThreeRender.mockClear(); mockThreeFails = false;
   mockRole='student';(useParkingSnapshot as jest.Mock).mockReturnValue(response());
   (api as jest.Mock).mockReset().mockResolvedValue({data:[]});
   Object.assign(mockGate.state,{busy:false,pending:false,reviewing:false});
@@ -43,12 +46,33 @@ beforeEach(() => {
 });
 afterEach(async () => { await cleanup();jest.restoreAllMocks(); });
 
+test('Security opens the parking plan without initializing a 3D scene and loads 3D only on request', async () => {
+  mockRole = 'security';
+  await render(<ParkingMapScreen/>);
+  expect(screen.getByLabelText(/Slot M-01,/)).toBeTruthy();
+  expect(mockThreeRender).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText('3D View'));
+  await waitFor(() => expect(mockThreeRender).toHaveBeenCalled());
+  await fireEvent.press(screen.getByText('Plan View'));
+  expect(screen.getByLabelText(/Slot M-01,/)).toBeTruthy();
+});
+
+test('a 3D JavaScript failure offers a working return to the parking plan', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  mockThreeFails = true;
+  await render(<ParkingMapScreen/>);
+  await fireEvent.press(screen.getByText('3D View'));
+  await screen.findByText('3D view could not start. You can continue using the parking plan.');
+  await fireEvent.press(screen.getByText('Return to Plan View'));
+  expect(screen.getByLabelText(/Slot M-01,/)).toBeTruthy();
+});
+
 test('end users see unavailable spaces without sensor diagnostics or staff actions', async () => {
   await render(<ParkingMapScreen/>);
   expect(slotColors(fixture().slots[0]).fill).toBe('#F59E0B');
   expect(screen.getByText('Unavailable')).toBeTruthy();
   expect(screen.getByText('1 occupied · 0 maintenance')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Select M-01'));
+  await fireEvent.press(screen.getByLabelText(/Slot M-01,/));
   expect(screen.getByText('UNAVAILABLE')).toBeTruthy();
   expect(screen.getByText('This parking space is currently unavailable.')).toBeTruthy();
   expect(screen.queryByText(/offline or uncertain/)).toBeNull();
@@ -60,7 +84,7 @@ test('end users see unavailable spaces without sensor diagnostics or staff actio
 test('a detected object remains unverified and cannot become an identity-confirmation action', async () => {
   mockRole='security';const data=fixture();data.hasStaffDetails=true;
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
-  await render(<ParkingMapScreen/>);await fireEvent.press(screen.getByLabelText('Select M-02'));
+  await render(<ParkingMapScreen/>);await fireEvent.press(screen.getByLabelText(/Slot M-02,/));
   expect(screen.getByText(/Sensor detected an object/)).toBeTruthy();
   expect(screen.getByText(/no parking entry is created by this reading/)).toBeTruthy();
   expect(screen.queryByText('Confirm vehicle in assigned slot')).toBeNull();
@@ -69,7 +93,7 @@ test('a detected object remains unverified and cannot become an identity-confirm
 test('a public slot detail never renders an accidentally supplied private occupant', async () => {
   const data=fixture();data.slots[1]={...data.slots[1],recorded_occupied:true,occupant:{transaction_id:55,plate_number:'PRIVATE-PLATE',vehicle_type:'Sedan',party_type:'user',party_name:'Private Owner',owner_code:'PRIVATE-ID',access_method:'rfid',entry_datetime:null,confirmed:false,confirmed_at:null}};
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
-  await render(<ParkingMapScreen/>);await fireEvent.press(screen.getByLabelText('Select M-02'));
+  await render(<ParkingMapScreen/>);await fireEvent.press(screen.getByLabelText(/Slot M-02,/));
   expect(screen.queryByText('PRIVATE-PLATE')).toBeNull();expect(screen.queryByText('Private Owner')).toBeNull();
   expect(screen.queryByText('Confirm vehicle in assigned slot')).toBeNull();
   await fireEvent.press(screen.getByText('Plan View'));
@@ -77,10 +101,10 @@ test('a public slot detail never renders an accidentally supplied private occupa
 });
 
 test('expired/error availability does not keep a selectable green map or old counts', async () => {
-  const view=await render(<ParkingMapScreen/>);expect(screen.getByLabelText('Select M-01')).toBeTruthy();
+  const view=await render(<ParkingMapScreen/>);expect(screen.getByLabelText(/Slot M-01,/)).toBeTruthy();
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(fixture(),false,'API offline'));
   await view.rerender(<ParkingMapScreen/>);
-  expect(screen.queryByLabelText('Select M-01')).toBeNull();
+  expect(screen.queryByLabelText(/Slot M-01,/)).toBeNull();
   expect(screen.queryByText('1 occupied · 0 maintenance · 1 sensor unavailable')).toBeNull();
   expect(screen.getByText(/API offline/)).toBeTruthy();
 });
@@ -103,7 +127,7 @@ test('authorized Security retains sensor diagnostics and its slot details', asyn
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
   await render(<ParkingMapScreen/>);
   expect(screen.getByText('1 occupied · 0 maintenance · 1 sensor unavailable')).toBeTruthy();
-  await fireEvent.press(screen.getByLabelText('Select M-01'));
+  await fireEvent.press(screen.getByLabelText(/Slot M-01,/));
   expect(screen.getByText('SENSOR UNAVAILABLE')).toBeTruthy();
   expect(screen.getByText('Slot sensor')).toBeTruthy();
   expect(screen.getByText('Sensor last seen')).toBeTruthy();
@@ -114,7 +138,7 @@ test('a staff-details flag cannot expose sensor diagnostics to a regular user', 
   (useParkingSnapshot as jest.Mock).mockReturnValue(response(data));
   await render(<ParkingMapScreen/>);
   expect(screen.queryByText('Sensor unavailable')).toBeNull();
-  await fireEvent.press(screen.getByLabelText('Select M-01'));
+  await fireEvent.press(screen.getByLabelText(/Slot M-01,/));
   expect(screen.queryByText('Slot sensor')).toBeNull();
   expect(screen.queryByText(/offline or uncertain/)).toBeNull();
 });

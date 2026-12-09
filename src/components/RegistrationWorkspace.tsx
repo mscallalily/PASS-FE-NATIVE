@@ -268,28 +268,7 @@ export default function RegistrationWorkspace() {
     setReason("")
     setError("")
   }
-  const [renewalSections, setRenewalSections] = useState<string[]>([])
-  const renewalLock = useRef(false)
   const decisionLock = useRef(false)
-  const toggleRenewal = (section: string) => setRenewalSections(p => p.includes(section) ? p.filter(s => s !== section) : [...p, section])
-  const startRenewal = async () => {
-    if (!rows[0] || busy || renewalLock.current || !renewalSections.length) return
-    renewalLock.current = true
-    setBusy(true)
-    setError("")
-    const currentScope = scope
-    try {
-      await api("/registration/application/start-renewal", {token, json: {revision: rows[0].revision, sections: renewalSections}})
-      if (latest.current !== currentScope) return
-      setRenewalSections([])
-      await load()
-    } catch (e) {
-      if (latest.current === currentScope) setError(e instanceof Error ? e.message : "Could not start renewal.")
-    } finally {
-      renewalLock.current = false
-      if (latest.current === currentScope) setBusy(false)
-    }
-  }
   const decide = async (decision: string) => {
     if (!selected || !token || busy || decisionLock.current) return
     decisionLock.current = true
@@ -331,7 +310,7 @@ export default function RegistrationWorkspace() {
       <T s={19} w="head" c={C.navy}>
         {admin
           ? "Consolidated registration review"
-          : "My registration and renewals"}
+          : "My registration"}
       </T>
       <T s={12} c={C.slate500}>
         One application · specific corrections · shared web and mobile status
@@ -444,13 +423,7 @@ export default function RegistrationWorkspace() {
               />
             </Card>
           ))}
-          {own.status === "approved" && (
-            <View style={{gap: 10}}>
-              <T s={13}>Select all documents to renew together. Starting renewal pauses entry until approval.</T>
-              {[["license", "License"], ["vehicle", "OR/CR"]].map(([section, label]) => <Btn key={section} label={(renewalSections.includes(section) ? "Included" : "Include") + ": " + label} disabled={busy} onPress={() => toggleRenewal(section)} bg={C.blue50} color={C.royal} />)}
-              <Btn label="Start renewal package" disabled={busy || !renewalSections.length} onPress={() => void startRenewal()} />
-            </View>
-          )}
+          {own.status === "approved" && <T s={13}>Update an expired license from Profile → My documents, or update OR/CR from My Vehicles. PASS checks replacements automatically.</T>}
           {!!editing && (
             <Correction
               key={own.revision + "|" + editing}

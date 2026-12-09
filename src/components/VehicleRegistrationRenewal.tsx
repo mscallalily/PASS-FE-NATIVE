@@ -1,116 +1,36 @@
-import React, { useEffect, useRef, useState } from "react"
-import { api } from "../api/client"
-import { useAuth } from "../context/AuthContext"
-import { toUploadFile } from "../api/upload"
-import { Btn, Card, FileUpload, T, type PickedFile } from "./ui"
-import DateTimeField from "./DateTimeField"
-import { C } from "../theme"
+import React, { useRef, useState } from 'react';
+import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
+import { toUploadFile } from '../api/upload';
+import { useMountedRef } from '../hooks/useMountedRef';
+import { Btn, Card, FileUpload, T, type PickedFile } from './ui';
 
-export default function VehicleRegistrationRenewal({
-  id,
-  plate,
-  onSaved,
-  onClose,
-}: {
-  id: string
-  plate: string
-  onSaved: () => void
-  onClose: () => void
+export default function VehicleRegistrationRenewal({ id, plate, onSaved, onClose }: {
+  id: string; plate: string; onSaved: () => void; onClose: () => void;
 }) {
-  const { token } = useAuth()
-  const [or, setOr] = useState<PickedFile | null>(null),
-    [cr, setCr] = useState<PickedFile | null>(null),
-    [from, setFrom] = useState(""),
-    [until, setUntil] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState("")
-  const writeLock = useRef(false),
-    alive = useRef(true)
-  useEffect(() => {
-    alive.current = true
-    return () => {
-      alive.current = false
-    }
-  }, [])
-  const submit = async () => {
-    if (busy || writeLock.current || !or || !token) return
-    writeLock.current = true
-    setBusy(true)
-    setError("")
+  const { token } = useAuth();
+  const [or, setOr] = useState<PickedFile | null>(null), [cr, setCr] = useState<PickedFile | null>(null);
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const lock = useRef(false), alive = useMountedRef();
+  async function update() {
+    if (lock.current || !token || (!or && !cr)) return;
+    lock.current = true; setBusy(true); setError('');
     try {
-      const form = new FormData()
-      form.append("or_document", toUploadFile(or))
-      if (cr) form.append("cr_document", toUploadFile(cr))
-      form.append("registration_valid_from", from)
-      form.append("registration_valid_until", until)
-      await api(`/vehicles/${id}/renew-registration`, {
-        token,
-        form,
-        timeoutMs: 120000,
-      })
-      if (alive.current) onSaved()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not submit renewal.")
-    } finally {
-      writeLock.current = false
-      if (alive.current) setBusy(false)
-    }
+      const form = new FormData(); form.append('vehicle_id', id);
+      if (or) form.append('or_file', toUploadFile(or) as unknown as Blob, or.name);
+      if (cr) form.append('cr_file', toUploadFile(cr) as unknown as Blob, cr.name);
+      await api('/my/documents/vehicle', { token, form, timeoutMs: 120000 });
+      if (alive.current) onSaved();
+    } catch (e) { if (alive.current) setError(e instanceof Error ? e.message : 'The documents could not be updated.'); }
+    finally { lock.current = false; if (alive.current) setBusy(false); }
   }
-  return (
-    <Card style={{ gap: 12 }}>
-      <T s={18} w="bold">
-        Renew registration · {plate}
-      </T>
-      <T s={13}>
-        Upload the current OR and registration coverage. Your accepted CR is
-        reused unless you replace it. Your account, vehicle identity and
-        existing RFID remain the same. Entry waits for vehicle renewal review.
-      </T>
-      <FileUpload
-        label="Current OR"
-        file={or}
-        onChange={setOr}
-        onError={setError}
-        imagesOnly
-        disabled={busy}
-      />
-      <FileUpload
-        label="CR replacement (only if changed)"
-        file={cr}
-        onChange={setCr}
-        onError={setError}
-        imagesOnly
-        disabled={busy}
-      />
-      <DateTimeField
-        label="Registration valid from"
-        value={from}
-        onChange={setFrom}
-        disabled={busy}
-      />
-      <DateTimeField
-        label="Registration valid until"
-        value={until}
-        onChange={setUntil}
-        disabled={busy}
-      />
-      {!!error && (
-        <T accessibilityRole="alert" s={13} c={C.red700}>
-          {error}
-        </T>
-      )}
-      <Btn
-        label="Submit renewal"
-        disabled={busy || !or || !from || !until}
-        onPress={() => void submit()}
-      />
-      <Btn
-        label="Cancel"
-        disabled={busy}
-        onPress={onClose}
-        bg={C.blue50}
-        color={C.royal}
-      />
-    </Card>
-  )
+  return <Card style={{ gap: 12 }}>
+    <T s={18} w="bold">Update OR/CR · {plate}</T>
+    <T s={13}>After registration expires, upload the current OR, CR or both. PASS checks their printed details and validity automatically. No typed coverage dates or separate renewal request are needed.</T>
+    <FileUpload label="Updated Official Receipt (OR)" imagesOnly file={or} onChange={setOr} onError={setError} disabled={busy}/>
+    <FileUpload label="Updated Certificate of Registration (CR)" imagesOnly file={cr} onChange={setCr} onError={setError} disabled={busy}/>
+    {!!error && <T s={13}>{error}</T>}
+    <Btn label="Update documents" loading={busy} disabled={busy || (!or && !cr)} onPress={() => void update()}/>
+    <Btn label="Cancel" disabled={busy} onPress={onClose}/>
+  </Card>;
 }

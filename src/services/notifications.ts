@@ -79,8 +79,8 @@ export function notificationDestination(n: PassNotification, role: MobileRole): 
   const payloadScreen = typeof n.payload?.screen === 'string' ? n.payload.screen.toLowerCase() : '';
   const regular = ['student', 'faculty', 'employee'].includes(role ?? '');
 
-  if (type.startsWith('renewal_vehicle_') && regular) return {screen:'vehicles',label:'Renew vehicle registration'};
-  if ((type === 'registration_application' || type.startsWith('renewal_') || /registrationapplication/.test(related)) && regular) return {screen:'license', label:'Registration and renewals'};
+  if (type.startsWith('renewal_vehicle_') && regular) return {screen:'vehicles',label:'Update vehicle documents'};
+  if ((type === 'registration_application' || type.startsWith('renewal_') || /registrationapplication/.test(related)) && regular) return {screen:'license', label:'My documents'};
   // A violation/access alert takes priority even if an unrelated payload or stale
   // related_type still names a license. Never deep-link a student to staff-only data.
   if (/violation/.test(`${type} ${related}`) && canAccessModule(role, 'violations'))
