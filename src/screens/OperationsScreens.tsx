@@ -631,7 +631,7 @@ function DataModuleWorkspace({ module, back }: { module: ModuleKey; back: () => 
                 })}/>
         </View>}
       </Card>}
-      {module === 'qr-verify' && <VisitorPassVerifier token={token}/>}
+      {module === 'qr-verify' && <VisitorPassVerifier key={token} token={token}/>}
       {module === 'violations' && <Card style={{
             gap: 11
         }}>

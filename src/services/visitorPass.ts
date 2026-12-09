@@ -15,6 +15,7 @@ export interface VerifiedVisitorPass {
   status: string;
   stored_status: string;
   visitor_name: string | null;
+  driver?: { name: string | null; license_reference: string | null; license_expiry?: string | null };
   plate_number: string | null;
   vehicle_type: string | null;
   valid_from: string | null;
